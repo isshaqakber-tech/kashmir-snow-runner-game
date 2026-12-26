@@ -203,9 +203,23 @@ export const Car: React.FC<CarProps> = React.memo(({
         mat.emissiveIntensity = Math.sin(state.clock.elapsedTime * 12) > 0 ? 3.5 : 0.35;
       }
     }
-    const weather = useStore.getState().weather;
-    const targetOpacity = weather === 'blizzard' ? 0.55 : weather === 'snowfall' ? 0.3 : 0.08;
-    beamMat.opacity = THREE.MathUtils.lerp(beamMat.opacity, targetOpacity, Math.min(delta, 0.05) * 3);
+    const { weather, timeOfDay } = useStore.getState();
+    const isNight = timeOfDay === 'night';
+    const targetOpacity = isNight
+      ? weather === 'blizzard'
+        ? 0.78
+        : weather === 'snowfall'
+        ? 0.68
+        : 0.56
+      : weather === 'blizzard'
+      ? 0.55
+      : weather === 'snowfall'
+      ? 0.3
+      : 0.08;
+    const damp = Math.min(delta, 0.05) * 3;
+    beamMat.opacity = THREE.MathUtils.lerp(beamMat.opacity, targetOpacity, damp);
+    HEADLIGHT_MAT.emissiveIntensity = THREE.MathUtils.lerp(HEADLIGHT_MAT.emissiveIntensity, isNight ? 4.0 : 2.6, damp);
+    TAILLIGHT_MAT.emissiveIntensity = THREE.MathUtils.lerp(TAILLIGHT_MAT.emissiveIntensity, isNight ? 3.2 : 2.0, damp);
   });
 
   const isYellowTaxi = color.toLowerCase() === '#eab308' || color.toLowerCase() === '#f59e0b';

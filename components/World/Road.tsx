@@ -6,7 +6,7 @@
 import React, { useMemo, useRef, useEffect } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { useStore } from '../../store';
+import { useStore, getEffectiveSpeed } from '../../store';
 import { LANE_WIDTH, RoadStyle } from '../../types';
 
 const ROAD_LENGTH = 230;
@@ -375,6 +375,8 @@ export const Road: React.FC = () => {
   const { gl } = useThree();
   const laneCount = useStore((state) => state.laneCount);
   const roadStyle = useStore((state) => state.roadStyle);
+  const timeOfDay = useStore((state) => state.timeOfDay);
+  const isNight = timeOfDay === 'night';
 
   const offsetRef = useRef(0);
   const postsLeftRef = useRef<THREE.InstancedMesh>(null);
@@ -385,8 +387,11 @@ export const Road: React.FC = () => {
   const lampsRightRef = useRef<THREE.InstancedMesh>(null);
   const bulbsLeftRef = useRef<THREE.InstancedMesh>(null);
   const bulbsRightRef = useRef<THREE.InstancedMesh>(null);
+  const poolsLeftRef = useRef<THREE.InstancedMesh>(null);
+  const poolsRightRef = useRef<THREE.InstancedMesh>(null);
 
   const cfg = ROUTE_CONFIGS[roadStyle];
+  const showLamps = cfg.showStreetLamps || isNight;
   const playableWidth = laneCount * LANE_WIDTH;
   const bankX = playableWidth / 2 + SHOULDER_WIDTH + 0.8;
   const barrierX = playableWidth / 2 + SHOULDER_WIDTH - 0.12;
@@ -432,6 +437,25 @@ export const Road: React.FC = () => {
     textures.shoulderMapRight.offset.x = 1;
   }, [textures, laneCount]);
 
+  const lampPoolTex = useMemo(() => {
+    const s = 128;
+    const c = document.createElement('canvas');
+    c.width = s;
+    c.height = s;
+    const ctx = c.getContext('2d')!;
+    const g = ctx.createRadialGradient(s / 2, s / 2, 4, s / 2, s / 2, s / 2);
+    g.addColorStop(0, 'rgba(255, 224, 150, 0.52)');
+    g.addColorStop(0.55, 'rgba(255, 198, 105, 0.16)');
+    g.addColorStop(1, 'rgba(255, 180, 80, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, s, s);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }, []);
+
+  useEffect(() => () => lampPoolTex.dispose(), [lampPoolTex]);
+
   const geos = useMemo(
     () => ({
       pole: new THREE.CylinderGeometry(0.045, 0.055, 1.38, 8),
@@ -440,6 +464,7 @@ export const Road: React.FC = () => {
       timberSnowCap: new THREE.BoxGeometry(0.24, 0.12, 0.24),
       lampPole: new THREE.CylinderGeometry(0.06, 0.088, 4.4, 8),
       lampBulb: new THREE.BoxGeometry(0.65, 0.16, 0.24),
+      lampPool: new THREE.PlaneGeometry(5.8, 5.8),
     }),
     []
   );
@@ -452,8 +477,8 @@ export const Road: React.FC = () => {
 
   useFrame((_, delta) => {
     const safeDelta = Math.min(delta, 0.05);
-    const speed = useStore.getState().speed;
-    offsetRef.current += (speed > 0 ? speed : 0) * safeDelta;
+    const speed = getEffectiveSpeed(useStore.getState());
+    offsetRef.current += speed * safeDelta;
 
     const texOffset = offsetRef.current / TILE_WORLD_LENGTH;
     textures.map.offset.y = texOffset;
@@ -499,7 +524,7 @@ export const Road: React.FC = () => {
       if (tipsRightRef.current) tipsRightRef.current.instanceMatrix.needsUpdate = true;
     }
 
-    if (cfg.showStreetLamps && lampsLeftRef.current && lampsRightRef.current) {
+    if (showLamps && lampsLeftRef.current && lampsRightRef.current) {
       const span = LAMP_COUNT_PER_SIDE * LAMP_SPACING;
       const scrollZ = offsetRef.current % LAMP_SPACING;
       const lx = barrierX + 0.42;
@@ -525,11 +550,24 @@ export const Road: React.FC = () => {
           _dummy.updateMatrix();
           bulbsRightRef.current.setMatrixAt(i, _dummy.matrix);
         }
+
+        if (poolsLeftRef.current && poolsRightRef.current) {
+          _dummy.rotation.set(-Math.PI / 2, 0, 0);
+          _dummy.position.set(-lx + 1.35, DECK_TOP_Y + 0.02, z);
+          _dummy.updateMatrix();
+          poolsLeftRef.current.setMatrixAt(i, _dummy.matrix);
+
+          _dummy.position.set(lx - 1.35, DECK_TOP_Y + 0.02, z);
+          _dummy.updateMatrix();
+          poolsRightRef.current.setMatrixAt(i, _dummy.matrix);
+        }
       }
       lampsLeftRef.current.instanceMatrix.needsUpdate = true;
       lampsRightRef.current.instanceMatrix.needsUpdate = true;
       if (bulbsLeftRef.current) bulbsLeftRef.current.instanceMatrix.needsUpdate = true;
       if (bulbsRightRef.current) bulbsRightRef.current.instanceMatrix.needsUpdate = true;
+      if (poolsLeftRef.current) poolsLeftRef.current.instanceMatrix.needsUpdate = true;
+      if (poolsRightRef.current) poolsRightRef.current.instanceMatrix.needsUpdate = true;
     }
   });
 
@@ -621,10 +659,10 @@ export const Road: React.FC = () => {
             <meshStandardMaterial color="#dce4ee" roughness={0.38} metalness={0.55} />
           </instancedMesh>
           <instancedMesh ref={tipsLeftRef} args={[geos.poleTip, undefined, POST_COUNT_PER_SIDE]} frustumCulled={false}>
-            <meshStandardMaterial color="#e11d48" emissive="#be123c" emissiveIntensity={0.65} roughness={0.3} />
+            <meshStandardMaterial color="#e11d48" emissive="#be123c" emissiveIntensity={isNight ? 2.1 : 0.65} roughness={0.3} />
           </instancedMesh>
           <instancedMesh ref={tipsRightRef} args={[geos.poleTip, undefined, POST_COUNT_PER_SIDE]} frustumCulled={false}>
-            <meshStandardMaterial color="#e11d48" emissive="#be123c" emissiveIntensity={0.65} roughness={0.3} />
+            <meshStandardMaterial color="#e11d48" emissive="#be123c" emissiveIntensity={isNight ? 2.1 : 0.65} roughness={0.3} />
           </instancedMesh>
         </>
       )}
@@ -647,8 +685,8 @@ export const Road: React.FC = () => {
         </>
       )}
 
-      {/* PAHALGAM: Warm Vintage Mountain Streetlamps */}
-      {cfg.showStreetLamps && (
+      {/* Warm Vintage Mountain Streetlamps (Always on Pahalgam & all routes at night!) */}
+      {showLamps && (
         <>
           <instancedMesh ref={lampsLeftRef} args={[geos.lampPole, undefined, LAMP_COUNT_PER_SIDE]} frustumCulled={false}>
             <meshStandardMaterial color="#272e38" roughness={0.42} metalness={0.78} />
@@ -657,11 +695,35 @@ export const Road: React.FC = () => {
             <meshStandardMaterial color="#272e38" roughness={0.42} metalness={0.78} />
           </instancedMesh>
           <instancedMesh ref={bulbsLeftRef} args={[geos.lampBulb, undefined, LAMP_COUNT_PER_SIDE]} frustumCulled={false}>
-            <meshStandardMaterial color="#fff3cf" emissive="#ffd166" emissiveIntensity={1.9} />
+            <meshStandardMaterial color="#fff3cf" emissive="#ffd166" emissiveIntensity={isNight ? 3.2 : 1.9} />
           </instancedMesh>
           <instancedMesh ref={bulbsRightRef} args={[geos.lampBulb, undefined, LAMP_COUNT_PER_SIDE]} frustumCulled={false}>
-            <meshStandardMaterial color="#fff3cf" emissive="#ffd166" emissiveIntensity={1.9} />
+            <meshStandardMaterial color="#fff3cf" emissive="#ffd166" emissiveIntensity={isNight ? 3.2 : 1.9} />
           </instancedMesh>
+          {isNight && (
+            <>
+              <instancedMesh ref={poolsLeftRef} args={[geos.lampPool, undefined, LAMP_COUNT_PER_SIDE]} frustumCulled={false}>
+                <meshBasicMaterial
+                  map={lampPoolTex}
+                  color="#ffd580"
+                  transparent
+                  opacity={0.75}
+                  depthWrite={false}
+                  blending={THREE.AdditiveBlending}
+                />
+              </instancedMesh>
+              <instancedMesh ref={poolsRightRef} args={[geos.lampPool, undefined, LAMP_COUNT_PER_SIDE]} frustumCulled={false}>
+                <meshBasicMaterial
+                  map={lampPoolTex}
+                  color="#ffd580"
+                  transparent
+                  opacity={0.75}
+                  depthWrite={false}
+                  blending={THREE.AdditiveBlending}
+                />
+              </instancedMesh>
+            </>
+          )}
         </>
       )}
     </group>

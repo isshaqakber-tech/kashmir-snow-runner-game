@@ -7,7 +7,13 @@ import React, { useRef, useEffect, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../../store';
-import { LANE_WIDTH, GameStatus } from '../../types';
+import {
+  LANE_WIDTH,
+  GameStatus,
+  OUTFIT_OPTIONS,
+  SCARF_COLOR_OPTIONS,
+  GarmentSilhouette,
+} from '../../types';
 import { audio } from '../System/Audio';
 
 const GRAVITY = 50;
@@ -31,6 +37,22 @@ const CALF_GEO = new THREE.CapsuleGeometry(0.062, 0.26, 10, 16);
 const BOOT_BODY_GEO = new THREE.BoxGeometry(0.13, 0.125, 0.26);
 const BOOT_SOLE_GEO = new THREE.BoxGeometry(0.145, 0.042, 0.28);
 const PONYTAIL_GEO = new THREE.CapsuleGeometry(0.05, 0.27, 10, 14);
+const SHIELD_DOME_GEO = new THREE.SphereGeometry(1.16, 22, 16);
+const SHIELD_RING_GEO = new THREE.TorusGeometry(1.22, 0.04, 8, 32);
+const SPEED_RING_GEO = new THREE.TorusGeometry(0.88, 0.032, 8, 28);
+const SPEED_STREAK_GEO = new THREE.BoxGeometry(0.045, 0.045, 1.35);
+const AURA_GEM_GEO = new THREE.OctahedronGeometry(0.16, 0);
+const AURA_FLOOR_RING_GEO = new THREE.RingGeometry(0.58, 0.78, 28);
+const KARAKUL_CAP_GEO = new THREE.CylinderGeometry(0.146, 0.158, 0.132, 24);
+const KARAKUL_RIM_GEO = new THREE.TorusGeometry(0.154, 0.015, 8, 24);
+const SHAWL_SHOULDER_GEO = new THREE.TorusGeometry(0.245, 0.068, 12, 26, Math.PI * 1.45);
+const SHAWL_HOOD_GEO = new THREE.SphereGeometry(0.16, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.68);
+const KASABA_BAND_GEO = new THREE.TorusGeometry(0.154, 0.018, 8, 26);
+const HAIR_TUFT_GEO = new THREE.CapsuleGeometry(0.036, 0.08, 6, 8);
+const KNEEPAD_GEO = new THREE.BoxGeometry(0.115, 0.12, 0.055);
+const CARGO_POCKET_GEO = new THREE.BoxGeometry(0.042, 0.16, 0.12);
+const POUCH_GEO = new THREE.BoxGeometry(0.09, 0.135, 0.06);
+const BEDROLL_GEO = new THREE.CylinderGeometry(0.06, 0.06, 0.34, 12);
 
 // Procedural realistic knit wool texture + bump
 function createKnitTexture(baseHex: string, stripeHex?: string): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
@@ -84,8 +106,12 @@ function createKnitTexture(baseHex: string, stripeHex?: string): { map: THREE.Ca
   return { map, bump };
 }
 
-// Procedural quilted puffer jacket (Male) or Kashmiri embroidered wool pheran (Female)
-function createCoatTexture(isFemale: boolean, baseHex: string): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
+// Procedural garment fabric + bump map supporting alpine parka, traditional Kashmiri pheran, and tailored wool overcoat
+function createCoatTexture(
+  silhouette: GarmentSilhouette,
+  baseHex: string,
+  trimHex: string
+): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
   const size = 256;
   const c = document.createElement('canvas');
   c.width = size;
@@ -102,7 +128,27 @@ function createCoatTexture(isFemale: boolean, baseHex: string): { map: THREE.Can
   bCtx.fillStyle = '#808080';
   bCtx.fillRect(0, 0, size, size);
 
-  if (!isFemale) {
+  if (silhouette === 'tactical') {
+    // Matte ripstop tactical winter jacket weave with subtle panel seam shading
+    for (let y = 0; y < size; y += 8) {
+      for (let x = 0; x < size; x += 8) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.035)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 0.5, y + 0.5, 7, 7);
+        bCtx.fillStyle = (x + y) % 16 === 0 ? '#969696' : '#6c6c6c';
+        bCtx.fillRect(x, y, 7, 7);
+      }
+    }
+    // Subtle dark tactical seam bands & yoke highlight
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.fillRect(0, 0, size, 18);
+    ctx.fillRect(0, size * 0.44, size, 5);
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.fillRect(0, size * 0.46, size, 3);
+    // Accent tactical stripe near cuff/hem
+    ctx.fillStyle = trimHex;
+    ctx.fillRect(0, size - 16, size, 4);
+  } else if (silhouette === 'parka') {
     // Horizontal stitched alpine puffer baffles with soft cylindrical highlight shading
     const bands = 6;
     const bh = size / bands;
@@ -123,23 +169,63 @@ function createCoatTexture(isFemale: boolean, baseHex: string): { map: THREE.Can
       bCtx.fillStyle = bg;
       bCtx.fillRect(0, y, size, bh);
     }
-  } else {
-    // Woven Kashmiri wool herringbone + delicate gold-thread chinar/floral motif hem
+  } else if (silhouette === 'pheran') {
+    // Woven Kashmiri Pashmina/wool herringbone + rich Tilla gold-thread embroidery border
     for (let y = 0; y < size; y += 6) {
-      ctx.fillStyle = y % 12 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.06)';
+      ctx.fillStyle = y % 12 === 0 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.065)';
       ctx.fillRect(0, y, size, 3);
-      bCtx.fillStyle = y % 12 === 0 ? '#a8a8a8' : '#686868';
+      bCtx.fillStyle = y % 12 === 0 ? '#a8a8a8' : '#646464';
       bCtx.fillRect(0, y, size, 3);
     }
-    // Delicate Kashmiri gold embroidered border band near bottom edge
-    ctx.fillStyle = '#e5b869';
-    ctx.fillRect(0, size - 22, size, 5);
-    ctx.fillRect(0, size - 10, size, 3);
-    for (let x = 8; x < size; x += 24) {
+    // Delicate vertical zari shimmer threads
+    ctx.fillStyle = 'rgba(255,235,190,0.04)';
+    for (let x = 0; x < size; x += 14) {
+      ctx.fillRect(x, 0, 2, size);
+    }
+    // Ornate Kashmiri Tilla embroidered border bands near hem
+    ctx.fillStyle = trimHex;
+    ctx.fillRect(0, size - 26, size, 6);
+    ctx.fillRect(0, size - 13, size, 4);
+    bCtx.fillStyle = '#f0f0f0';
+    bCtx.fillRect(0, size - 26, size, 6);
+    bCtx.fillRect(0, size - 13, size, 4);
+
+    // Repeating diamond/floral Sozni embroidery motifs above hem
+    for (let x = 12; x < size; x += 28) {
       ctx.beginPath();
-      ctx.arc(x, size - 32, 4, 0, Math.PI * 2);
+      ctx.moveTo(x, size - 48);
+      ctx.lineTo(x + 6, size - 39);
+      ctx.lineTo(x, size - 30);
+      ctx.lineTo(x - 6, size - 39);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(x, size - 55, 2.5, 0, Math.PI * 2);
       ctx.fill();
     }
+  } else {
+    // Tailored Kashmiri tweed wool overcoat diagonal weave
+    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    ctx.lineWidth = 2;
+    for (let i = -size; i < size * 2; i += 10) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + size, size);
+      ctx.stroke();
+
+      bCtx.strokeStyle = '#a0a0a0';
+      bCtx.lineWidth = 2;
+      bCtx.beginPath();
+      bCtx.moveTo(i, 0);
+      bCtx.lineTo(i + size, size);
+      bCtx.stroke();
+    }
+    // Subtle dark tailored hem trim
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillRect(0, size - 16, size, 16);
+    ctx.fillStyle = trimHex;
+    ctx.fillRect(0, size - 18, size, 3);
   }
 
   const map = new THREE.CanvasTexture(c);
@@ -150,6 +236,52 @@ function createCoatTexture(isFemale: boolean, baseHex: string): { map: THREE.Can
   const bump = new THREE.CanvasTexture(b);
   bump.wrapS = THREE.RepeatWrapping;
   bump.wrapT = THREE.RepeatWrapping;
+  return { map, bump };
+}
+
+// Curled lambskin wool texture for authentic Kashmiri Karakul cap
+function createKarakulTexture(baseHex: string): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
+  const s = 128;
+  const c = document.createElement('canvas');
+  c.width = s;
+  c.height = s;
+  const ctx = c.getContext('2d')!;
+  const b = document.createElement('canvas');
+  b.width = s;
+  b.height = s;
+  const bCtx = b.getContext('2d')!;
+
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, s, s);
+  bCtx.fillStyle = '#555555';
+  bCtx.fillRect(0, 0, s, s);
+
+  for (let i = 0; i < 220; i++) {
+    const x = (Math.sin(i * 19.3) * 0.5 + 0.5) * s;
+    const y = (Math.cos(i * 31.7) * 0.5 + 0.5) * s;
+    const r = 3 + (i % 4);
+    ctx.strokeStyle = i % 3 === 0 ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.34)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 1.5);
+    ctx.stroke();
+
+    bCtx.strokeStyle = i % 2 === 0 ? '#dcdcdc' : '#2a2a2a';
+    bCtx.lineWidth = 1.8;
+    bCtx.beginPath();
+    bCtx.arc(x, y, r, 0, Math.PI * 1.5);
+    bCtx.stroke();
+  }
+
+  const map = new THREE.CanvasTexture(c);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(2, 1);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const bump = new THREE.CanvasTexture(b);
+  bump.wrapS = THREE.RepeatWrapping;
+  bump.wrapT = THREE.RepeatWrapping;
+  bump.repeat.set(2, 1);
   return { map, bump };
 }
 
@@ -215,9 +347,41 @@ export const Player: React.FC = () => {
   const headRef = useRef<THREE.Group>(null);
   const scarfTailRef = useRef<THREE.Group>(null);
   const ponytailRef = useRef<THREE.Group>(null);
+  const shieldFxRef = useRef<THREE.Group>(null);
+  const shieldRingRef = useRef<THREE.Mesh>(null);
+  const speedFxRef = useRef<THREE.Group>(null);
+  const doubleGemsFxRef = useRef<THREE.Group>(null);
 
-  const { status, laneCount, takeDamage, hasDoubleJump, activateImmortality, isImmortalityActive, gender } = useStore();
+  const {
+    status,
+    laneCount,
+    takeDamage,
+    hasDoubleJump,
+    activateImmortality,
+    isImmortalityActive,
+    gender,
+    outfit,
+    headwear,
+    scarfColor,
+    timeOfDay,
+  } = useStore();
   const isFemale = gender === 'female';
+  const isNight = timeOfDay === 'night';
+  const outfitCfg = useMemo(
+    () => OUTFIT_OPTIONS.find((o) => o.id === outfit) || OUTFIT_OPTIONS[0],
+    [outfit]
+  );
+  const isTactical = outfitCfg.silhouette === 'tactical';
+  const resolvedHeadwear =
+    headwear === 'auto'
+      ? isFemale
+        ? outfitCfg.defaultHeadwearFemale
+        : outfitCfg.defaultHeadwearMale
+      : headwear;
+  const scarfOverride = useMemo(
+    () => SCARF_COLOR_OPTIONS.find((c) => c.id === scarfColor) || SCARF_COLOR_OPTIONS[0],
+    [scarfColor]
+  );
 
   const [lane, setLane] = React.useState(0);
   const laneRef = useRef(0);
@@ -249,18 +413,22 @@ export const Player: React.FC = () => {
     };
   }, [puffTex, eyeTex]);
 
-  // Tactile grounded realistic winter fabrics (no bright cartoon/anime hues)
+  // Tactile grounded realistic winter & traditional Kashmiri fabrics
   const resources = useMemo(() => {
     const skinTone = isFemale ? '#d8a482' : '#c48b66';
     const hairColor = isFemale ? '#211410' : '#18110e';
-    const coatHex = isImmortalityActive ? '#c9931a' : isFemale ? '#6b1e36' : '#243447';
-    const coatTrim = isFemale ? '#c8a35a' : '#8a99ab';
-    const scarfHex = isFemale ? '#d8cfc2' : '#6e342d';
-    const beanieHex = isFemale ? '#3b242f' : '#262b33';
+    const coatHex = isImmortalityActive ? '#c9931a' : outfitCfg.coatHex;
+    const coatTrim = outfitCfg.trimHex;
+    const scarfHex = scarfOverride.hex || outfitCfg.scarfHex;
+    const scarfStripe = scarfOverride.stripe || outfitCfg.scarfStripeHex;
+    const beanieHex = outfitCfg.beanieHex;
+    const shawlHex = scarfOverride.hex || outfitCfg.shawlHex || scarfHex;
 
-    const coatTex = createCoatTexture(isFemale, coatHex);
-    const scarfTex = createKnitTexture(scarfHex, isFemale ? '#9c8360' : '#414852');
+    const coatTex = createCoatTexture(outfitCfg.silhouette, coatHex, coatTrim);
+    const scarfTex = createKnitTexture(scarfHex, scarfStripe);
+    const shawlTex = createKnitTexture(shawlHex, coatTrim);
     const beanieTex = createKnitTexture(beanieHex);
+    const karakulTex = createKarakulTexture(outfitCfg.silhouette === 'pheran' ? '#211d1c' : '#2c2725');
 
     const mats = {
       skin: new THREE.MeshStandardMaterial({ color: skinTone, roughness: 0.58, metalness: 0.02 }),
@@ -270,20 +438,26 @@ export const Player: React.FC = () => {
       coat: new THREE.MeshStandardMaterial({
         map: coatTex.map,
         bumpMap: coatTex.bump,
-        bumpScale: isFemale ? 0.015 : 0.048,
-        roughness: isFemale ? 0.88 : 0.56,
-        metalness: isFemale ? 0.03 : 0.1,
+        bumpScale: outfitCfg.silhouette === 'parka' ? 0.048 : 0.018,
+        roughness: outfitCfg.silhouette === 'parka' ? 0.56 : 0.88,
+        metalness: outfitCfg.silhouette === 'parka' ? 0.1 : 0.04,
       }),
       trim: new THREE.MeshStandardMaterial({
         color: coatTrim,
-        roughness: 0.52,
-        metalness: isFemale ? 0.35 : 0.12,
+        roughness: outfitCfg.silhouette === 'pheran' ? 0.36 : 0.52,
+        metalness: outfitCfg.silhouette === 'pheran' ? 0.58 : 0.15,
       }),
       scarf: new THREE.MeshStandardMaterial({
         map: scarfTex.map,
         bumpMap: scarfTex.bump,
         bumpScale: 0.022,
-        roughness: 0.95,
+        roughness: 0.94,
+      }),
+      shawl: new THREE.MeshStandardMaterial({
+        map: shawlTex.map,
+        bumpMap: shawlTex.bump,
+        bumpScale: 0.02,
+        roughness: 0.92,
       }),
       beanie: new THREE.MeshStandardMaterial({
         map: beanieTex.map,
@@ -291,17 +465,45 @@ export const Player: React.FC = () => {
         bumpScale: 0.028,
         roughness: 0.94,
       }),
-      pants: new THREE.MeshStandardMaterial({ color: isFemale ? '#1f232c' : '#24292e', roughness: 0.84 }),
-      boot: new THREE.MeshStandardMaterial({ color: isFemale ? '#543524' : '#3d281b', roughness: 0.62, metalness: 0.1 }),
+      karakul: new THREE.MeshStandardMaterial({
+        map: karakulTex.map,
+        bumpMap: karakulTex.bump,
+        bumpScale: 0.045,
+        roughness: 0.9,
+      }),
+      pants: new THREE.MeshStandardMaterial({ color: outfitCfg.pantsHex, roughness: 0.84 }),
+      vest: new THREE.MeshStandardMaterial({
+        color: isImmortalityActive ? '#b0841a' : '#262b24',
+        roughness: 0.72,
+        metalness: 0.14,
+      }),
+      gear: new THREE.MeshStandardMaterial({ color: '#1b1f24', roughness: 0.54, metalness: 0.35 }),
+      metal: new THREE.MeshStandardMaterial({ color: '#8f99a6', roughness: 0.28, metalness: 0.88 }),
+      bedroll: new THREE.MeshStandardMaterial({ color: '#4a4e3f', roughness: 0.92 }),
+      boot: new THREE.MeshStandardMaterial({ color: outfitCfg.bootHex, roughness: 0.62, metalness: 0.1 }),
       sole: new THREE.MeshStandardMaterial({ color: '#14161b', roughness: 0.95 }),
-      glove: new THREE.MeshStandardMaterial({ color: isFemale ? '#3b1c26' : '#1b1f26', roughness: 0.82 }),
-      pack: new THREE.MeshStandardMaterial({ color: isFemale ? '#594e45' : '#313a45', roughness: 0.8 }),
+      glove: new THREE.MeshStandardMaterial({ color: outfitCfg.gloveHex, roughness: 0.82 }),
+      pack: new THREE.MeshStandardMaterial({ color: isTactical ? '#363c35' : isFemale ? '#594e45' : '#313a45', roughness: 0.76 }),
       fur: new THREE.MeshStandardMaterial({ color: '#cfc6ba', roughness: 0.96 }),
-      shadow: new THREE.MeshBasicMaterial({ color: '#15263d', opacity: 0.3, transparent: true }),
+      shadow: new THREE.MeshBasicMaterial({ color: '#0c1828', opacity: 0.32, transparent: true }),
     };
 
-    return { mats, textures: [coatTex.map, coatTex.bump, scarfTex.map, scarfTex.bump, beanieTex.map, beanieTex.bump] };
-  }, [isFemale, isImmortalityActive, eyeTex]);
+    return {
+      mats,
+      textures: [
+        coatTex.map,
+        coatTex.bump,
+        scarfTex.map,
+        scarfTex.bump,
+        shawlTex.map,
+        shawlTex.bump,
+        beanieTex.map,
+        beanieTex.bump,
+        karakulTex.map,
+        karakulTex.bump,
+      ],
+    };
+  }, [isFemale, isImmortalityActive, eyeTex, outfitCfg, scarfOverride]);
 
   useEffect(() => {
     return () => {
@@ -318,6 +520,7 @@ export const Player: React.FC = () => {
     if (next !== laneRef.current) {
       laneRef.current = next;
       setLane(next);
+      audio.playLaneSwitch();
     }
   }, [laneCount]);
 
@@ -457,9 +660,12 @@ export const Player: React.FC = () => {
   }, [status, stepLane, hasDoubleJump, activateImmortality]);
 
   useEffect(() => {
-    const checkHit = () => {
-      if (isInvincible.current || isImmortalityActive) return;
-      audio.playDamage();
+    const checkHit = (e: Event) => {
+      if (isInvincible.current || isImmortalityActive || Date.now() < useStore.getState().shieldUntil) return;
+      const custom = e as CustomEvent<{ silentAudio?: boolean }>;
+      if (!custom.detail?.silentAudio) {
+        audio.playDamage();
+      }
       takeDamage();
       isInvincible.current = true;
       lastDamageTime.current = Date.now();
@@ -484,18 +690,20 @@ export const Player: React.FC = () => {
       });
     }
 
-    // Menu live idle showcase
+    // Menu live idle showcase (supports live Wardrobe spin preview!)
     if (status === GameStatus.MENU) {
+      const { previewRotationOffset, isCustomizing } = useStore.getState();
       groupRef.current.position.x = THREE.MathUtils.lerp(groupRef.current.position.x, -0.1, safeDelta * 4);
       groupRef.current.position.y = 0;
       groupRef.current.rotation.set(0, 0, 0);
 
       if (modelPivotRef.current) {
-        const showcaseRot = Math.PI - 0.26 + Math.sin(t * 0.65) * 0.14;
+        const sway = Math.sin(t * 0.65) * (isCustomizing ? 0.035 : 0.14);
+        const showcaseRot = Math.PI - 0.24 + previewRotationOffset + sway;
         modelPivotRef.current.rotation.y = THREE.MathUtils.lerp(
           modelPivotRef.current.rotation.y,
           showcaseRot,
-          safeDelta * 5
+          1 - Math.exp(-7 * safeDelta)
         );
       }
 
@@ -560,9 +768,62 @@ export const Player: React.FC = () => {
     const xDiff = targetX.current - groupRef.current.position.x;
     const targetTilt = THREE.MathUtils.clamp(-xDiff * 0.14, -0.32, 0.32);
     groupRef.current.rotation.z = THREE.MathUtils.lerp(groupRef.current.rotation.z, targetTilt, 1 - Math.exp(-14 * safeDelta));
-    groupRef.current.rotation.x = isJumping.current ? 0.14 : 0.16;
+    groupRef.current.rotation.x = isJumping.current ? 0.14 : isTactical ? 0.2 : 0.16;
 
-    const strideFreq = 16.5;
+    const nowMs = Date.now();
+    const storeState = useStore.getState();
+    const isSpeedActive = nowMs < storeState.speedBoostUntil;
+    const isShieldActive = nowMs < storeState.shieldUntil || storeState.isImmortalityActive;
+    const isDoubleActive = nowMs < storeState.doubleGemsUntil;
+
+    // 3D Power-Up Activation Effects around runner
+    if (shieldFxRef.current) {
+      shieldFxRef.current.visible = isShieldActive;
+      if (isShieldActive) {
+        const pulse = 1 + Math.sin(t * 7.5) * 0.045;
+        shieldFxRef.current.scale.setScalar(pulse);
+        if (shieldRingRef.current) {
+          shieldRingRef.current.rotation.z = t * 2.8;
+          shieldRingRef.current.rotation.x = Math.PI * 0.42 + Math.sin(t * 2.2) * 0.18;
+        }
+      }
+    }
+
+    if (speedFxRef.current) {
+      speedFxRef.current.visible = isSpeedActive;
+      if (isSpeedActive) {
+        speedFxRef.current.children.forEach((child, idx) => {
+          const cycle = (t * 3.8 + idx * 0.33) % 1;
+          if (idx < 3) {
+            child.position.set(0, 0.96, -0.4 + cycle * 2.8);
+            const s = 0.72 + cycle * 0.7;
+            child.scale.set(s, s, 1);
+          } else {
+            const side = idx % 2 === 0 ? -0.78 : 0.78;
+            const yOff = 0.55 + ((idx - 3) % 3) * 0.45;
+            child.position.set(side, yOff, -0.8 + ((t * 6.5 + idx * 0.42) % 1) * 3.4);
+          }
+        });
+      }
+    }
+
+    if (doubleGemsFxRef.current) {
+      doubleGemsFxRef.current.visible = isDoubleActive;
+      if (isDoubleActive) {
+        doubleGemsFxRef.current.children.forEach((child, idx) => {
+          if (idx < 2) {
+            const ang = t * 3.8 + idx * Math.PI;
+            child.position.set(Math.cos(ang) * 0.92, 1.05 + Math.sin(t * 5.2 + idx) * 0.18, Math.sin(ang) * 0.92);
+            child.rotation.y = t * 4.5;
+            child.rotation.x = t * 2.5;
+          } else {
+            child.scale.setScalar(1 + Math.sin(t * 6.0) * 0.08);
+          }
+        });
+      }
+    }
+
+    const strideFreq = isSpeedActive ? 22.0 : 16.5;
     const phase = t * strideFreq;
 
     if (!isJumping.current) {
@@ -644,10 +905,10 @@ export const Player: React.FC = () => {
     }
   });
 
-  const shoulderHalf = isFemale ? 0.215 : 0.258;
-  const hipHalf = isFemale ? 0.115 : 0.105;
-  const torsoTopR = isFemale ? 0.185 : 0.232;
-  const torsoBotR = isFemale ? 0.155 : 0.19;
+  const shoulderHalf = isFemale ? 0.215 : isTactical ? 0.272 : 0.258;
+  const hipHalf = isFemale ? 0.115 : 0.112;
+  const torsoTopR = isFemale ? 0.185 : isTactical ? 0.244 : 0.232;
+  const torsoBotR = isFemale ? 0.155 : isTactical ? 0.182 : 0.19;
 
   return (
     <group ref={groupRef} position={[0, 0, 0]}>
@@ -661,43 +922,176 @@ export const Player: React.FC = () => {
             <sphereGeometry args={[torsoTopR, 18, 12]} />
           </mesh>
 
-          {isFemale ? (
+          {isTactical ? (
             <>
+              {/* BGMI-inspired Kevlar Plate Carrier Tactical Vest + Utility Belt + Pouches */}
+              <mesh position={[0, 0.29, -0.025]} castShadow material={mats.vest}>
+                <boxGeometry args={[torsoTopR * 1.9, 0.44, 0.34]} />
+              </mesh>
+              {/* Angled Front & Back Armor Plates */}
+              <mesh position={[0, 0.31, -0.195]} material={mats.gear}>
+                <boxGeometry args={[0.31, 0.31, 0.04]} />
+              </mesh>
+              <mesh position={[0, 0.31, 0.155]} material={mats.gear}>
+                <boxGeometry args={[0.32, 0.32, 0.04]} />
+              </mesh>
+              {/* 3 Front Tactical Utility / Ammo Pouches */}
+              {[-0.105, 0, 0.105].map((px) => (
+                <mesh key={`pouch-${px}`} position={[px, 0.18, -0.22]} geometry={POUCH_GEO} material={mats.gear} />
+              ))}
+              {/* Orange Ranger Identification Chest Patch & Shoulder Buckle Straps */}
+              <mesh position={[0.09, 0.41, -0.218]} material={mats.trim}>
+                <boxGeometry args={[0.085, 0.042, 0.015]} />
+              </mesh>
+              {[-0.12, 0.12].map((sx) => (
+                <mesh key={`strap-${sx}`} position={[sx, 0.505, -0.02]} material={mats.gear}>
+                  <boxGeometry args={[0.072, 0.06, 0.32]} />
+                </mesh>
+              ))}
+              {/* Tactical Waist Utility Belt + Titanium Buckle + Hip Pouch */}
+              <mesh position={[0, 0.02, 0]} castShadow material={mats.gear}>
+                <cylinderGeometry args={[torsoBotR + 0.026, torsoBotR + 0.026, 0.085, 18]} />
+              </mesh>
+              <mesh position={[0, 0.02, -(torsoBotR + 0.028)]} material={mats.metal}>
+                <boxGeometry args={[0.075, 0.065, 0.028]} />
+              </mesh>
+              <mesh position={[-(torsoBotR + 0.04), -0.01, 0.02]} rotation={[0, Math.PI / 2, 0]} geometry={POUCH_GEO} material={mats.vest} />
+            </>
+          ) : outfitCfg.silhouette === 'pheran' ? (
+            <>
+              {/* Knee-length flowing traditional Kashmiri Pheran with gold Tilla embroidered hem & cuffs */}
+              <mesh position={[0, -0.12, 0]} castShadow receiveShadow material={mats.coat}>
+                <cylinderGeometry
+                  args={[isFemale ? 0.175 : 0.205, isFemale ? 0.285 : 0.255, 0.42, 20]}
+                />
+              </mesh>
+              <mesh position={[0, -0.31, 0]} material={mats.trim}>
+                <cylinderGeometry
+                  args={[isFemale ? 0.278 : 0.249, isFemale ? 0.292 : 0.262, 0.045, 20]}
+                />
+              </mesh>
+              <mesh position={[0, 0.05, 0]} material={mats.trim}>
+                <cylinderGeometry
+                  args={[isFemale ? 0.18 : 0.208, isFemale ? 0.185 : 0.212, 0.032, 20]}
+                />
+              </mesh>
+            </>
+          ) : outfitCfg.silhouette === 'overcoat' ? (
+            <>
+              {/* Tailored mid-thigh Kashmiri herringbone wool overcoat */}
               <mesh position={[0, -0.1, 0]} castShadow receiveShadow material={mats.coat}>
-                <cylinderGeometry args={[0.16, 0.268, 0.35, 18]} />
+                <cylinderGeometry
+                  args={[isFemale ? 0.17 : 0.2, isFemale ? 0.252 : 0.242, 0.36, 20]}
+                />
               </mesh>
-              <mesh position={[0, -0.24, 0]} material={mats.trim}>
-                <cylinderGeometry args={[0.256, 0.272, 0.04, 18]} />
-              </mesh>
-              <mesh position={[0, 0.04, 0]} material={mats.trim}>
-                <cylinderGeometry args={[0.163, 0.166, 0.045, 18]} />
+              <mesh position={[0, -0.26, 0]} material={mats.trim}>
+                <cylinderGeometry
+                  args={[isFemale ? 0.246 : 0.236, isFemale ? 0.256 : 0.246, 0.025, 20]}
+                />
               </mesh>
             </>
           ) : (
             <mesh position={[0, -0.02, 0]} castShadow material={mats.coat}>
-              <cylinderGeometry args={[0.19, 0.2, 0.12, 18]} />
+              <cylinderGeometry args={[torsoBotR, torsoBotR + 0.012, 0.12, 18]} />
             </mesh>
           )}
 
-          {/* Front zipper/placket */}
-          <mesh position={[0, 0.24, -(torsoTopR - 0.01)]} material={mats.trim}>
-            <boxGeometry args={[0.032, 0.5, 0.03]} />
-          </mesh>
-
-          {/* Compact Alpine Backpack */}
-          <group position={[0, 0.28, 0.185]}>
-            <mesh castShadow receiveShadow material={mats.pack}>
-              <boxGeometry args={[isFemale ? 0.26 : 0.3, 0.38, 0.14]} />
+          {/* Front zipper / embroidered Tilla neckline placket */}
+          {!isTactical && (
+            <mesh position={[0, 0.24, -(torsoTopR - 0.008)]} material={mats.trim}>
+              <boxGeometry args={[outfitCfg.silhouette === 'pheran' ? 0.058 : 0.032, 0.5, 0.03]} />
             </mesh>
-            <mesh position={[0, 0.08, 0.072]} material={mats.trim}>
-              <boxGeometry args={[isFemale ? 0.2 : 0.24, 0.05, 0.02]} />
-            </mesh>
-          </group>
+          )}
 
-          {/* Faux-Fur Collar */}
-          <mesh position={[0, 0.535, 0]} rotation={[Math.PI / 2, 0, 0]} material={mats.fur}>
-            <torusGeometry args={[0.132, 0.042, 10, 24]} />
-          </mesh>
+          {/* Backpack: Tactical Level-3 Field Pack (BGMI silhouette) or Compact Alpine Pack */}
+          {isTactical ? (
+            <group position={[0, 0.28, 0.215]}>
+              <mesh castShadow receiveShadow material={mats.pack}>
+                <boxGeometry args={[0.31, 0.4, 0.16]} />
+              </mesh>
+              <mesh position={[0, -0.05, 0.088]} material={mats.gear}>
+                <boxGeometry args={[0.24, 0.19, 0.055]} />
+              </mesh>
+              {/* Rolled Winter Bedroll Strapped Across Top */}
+              <mesh position={[0, 0.235, 0.02]} rotation={[0, 0, Math.PI / 2]} geometry={BEDROLL_GEO} material={mats.bedroll} />
+              {/* Twin Vertical Webbing Straps & Buckles */}
+              {[-0.085, 0.085].map((wx) => (
+                <group key={`web-${wx}`}>
+                  <mesh position={[wx, 0.06, 0.088]} material={mats.gear}>
+                    <boxGeometry args={[0.028, 0.36, 0.025]} />
+                  </mesh>
+                  <mesh position={[wx, 0.235, 0.08]} material={mats.metal}>
+                    <boxGeometry args={[0.034, 0.032, 0.03]} />
+                  </mesh>
+                </group>
+              ))}
+              {/* Accent tactical patch on back */}
+              <mesh position={[0, 0.12, 0.086]} material={mats.trim}>
+                <boxGeometry args={[0.11, 0.032, 0.015]} />
+              </mesh>
+              {/* Subtle glowing red/amber night safety strobe LED for night view running */}
+              {isNight && (
+                <mesh position={[0, 0.18, 0.095]}>
+                  <boxGeometry args={[0.075, 0.026, 0.02]} />
+                  <meshStandardMaterial color="#ff5e3a" emissive="#ff3b1f" emissiveIntensity={3.0} />
+                </mesh>
+              )}
+            </group>
+          ) : (
+            <group position={[0, 0.28, 0.185]}>
+              <mesh castShadow receiveShadow material={mats.pack}>
+                <boxGeometry args={[isFemale ? 0.24 : 0.28, 0.34, 0.12]} />
+              </mesh>
+              <mesh position={[0, 0.07, 0.062]} material={mats.trim}>
+                <boxGeometry args={[isFemale ? 0.18 : 0.22, 0.045, 0.02]} />
+              </mesh>
+            </group>
+          )}
+
+          {/* Traditional Draped Pashmina Shawl for Pheran & Overcoat, Tactical Collar for Tactical Boy, or Faux-Fur Collar for Parka */}
+          {isTactical ? (
+            <mesh position={[0, 0.525, 0]} rotation={[Math.PI / 2, 0, 0]} material={mats.gear}>
+              <torusGeometry args={[0.125, 0.035, 10, 24]} />
+            </mesh>
+          ) : outfitCfg.silhouette === 'parka' ? (
+            <mesh position={[0, 0.535, 0]} rotation={[Math.PI / 2, 0, 0]} material={mats.fur}>
+              <torusGeometry args={[0.132, 0.042, 10, 24]} />
+            </mesh>
+          ) : (
+            <group>
+              <mesh
+                position={[0, 0.495, 0.01]}
+                rotation={[Math.PI / 2 + 0.18, 0, Math.PI * 0.78]}
+                geometry={SHAWL_SHOULDER_GEO}
+                material={mats.shawl}
+              />
+              {/* Draped front Pashmina panels over shoulders */}
+              <mesh position={[-(torsoTopR * 0.68), 0.25, -(torsoTopR * 0.7)]} rotation={[0.08, 0, 0.08]} castShadow material={mats.shawl}>
+                <boxGeometry args={[0.11, 0.46, 0.038]} />
+              </mesh>
+              <mesh position={[torsoTopR * 0.68, 0.28, -(torsoTopR * 0.7)]} rotation={[0.08, 0, -0.08]} castShadow material={mats.shawl}>
+                <boxGeometry args={[0.11, 0.4, 0.038]} />
+              </mesh>
+              {/* Gold shawl edge tassels/borders */}
+              <mesh position={[-(torsoTopR * 0.68), 0.03, -(torsoTopR * 0.72)]} material={mats.trim}>
+                <boxGeometry args={[0.115, 0.032, 0.042]} />
+              </mesh>
+              <mesh position={[torsoTopR * 0.68, 0.09, -(torsoTopR * 0.72)]} material={mats.trim}>
+                <boxGeometry args={[0.115, 0.032, 0.042]} />
+              </mesh>
+            </group>
+          )}
+
+          {/* Chest Headlamp / Flashlight Node in Night Mode */}
+          {isNight && (
+            <group position={[0, 0.44, -(torsoTopR + 0.015)]}>
+              <mesh>
+                <boxGeometry args={[0.065, 0.04, 0.025]} />
+                <meshStandardMaterial color="#e0f2fe" emissive="#bae6fd" emissiveIntensity={3.2} />
+              </mesh>
+              <pointLight position={[0, 0.4, -1.6]} color="#dbeafe" intensity={2.4} distance={16} decay={1.8} />
+            </group>
+          )}
 
           {/* Knitted Wool Scarf + Fluttering Tail */}
           <mesh position={[0, 0.56, 0]} rotation={[Math.PI / 2, 0, 0]} geometry={SCARF_RING_GEO} material={mats.scarf} />
@@ -758,9 +1152,63 @@ export const Player: React.FC = () => {
               </group>
             )}
 
-            {/* Fitted Knit Winter Watch Cap / Beanie (no cartoon pom-pom) */}
-            <mesh position={[0, 0.044, 0.005]} rotation={[0.12, 0, 0]} castShadow geometry={BEANIE_GEO} material={mats.beanie} />
-            <mesh position={[0, 0.052, 0.005]} rotation={[Math.PI / 2 + 0.12, 0, 0]} geometry={BEANIE_BRIM_GEO} material={mats.beanie} />
+            {/* Headwear: Exposed Styled Boy/Girl Hair, Knit Winter Beanie, Traditional Kashmiri Karakul Cap, or Pashmina/Kasaba Shawl Wrap */}
+            {resolvedHeadwear === 'hair' ? (
+              <group>
+                {/* Realistic Multi-Layered Swept Short Boy Hair (or full crown volume) */}
+                <mesh position={[0, 0.055, 0.012]} scale={[1.03, 0.96, 1.06]} castShadow material={mats.hair}>
+                  <sphereGeometry args={[0.148, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.62]} />
+                </mesh>
+                {/* Textured Tapered Back & Nape Hair */}
+                <mesh position={[0, 0.005, 0.075]} scale={[0.96, 0.9, 0.7]} castShadow material={mats.hair}>
+                  <sphereGeometry args={[0.135, 16, 12]} />
+                </mesh>
+                {/* Swept Front Hair Volume & Layered Fringe Tufts */}
+                {[-0.068, -0.022, 0.024, 0.068].map((hx, idx) => (
+                  <mesh
+                    key={`ht-${idx}`}
+                    position={[hx, 0.142 - Math.abs(hx) * 0.18, -0.048 - (idx === 1 || idx === 2 ? 0.028 : 0.01)]}
+                    rotation={[0.58, (idx - 1.5) * 0.22, -0.25 + idx * 0.14]}
+                    castShadow
+                    geometry={HAIR_TUFT_GEO}
+                    material={mats.hair}
+                  />
+                ))}
+                {/* Sideburns / Temple Fade */}
+                <mesh position={[-0.128, 0.005, -0.015]} material={mats.hair}>
+                  <boxGeometry args={[0.025, 0.085, 0.042]} />
+                </mesh>
+                <mesh position={[0.128, 0.005, -0.015]} material={mats.hair}>
+                  <boxGeometry args={[0.025, 0.085, 0.042]} />
+                </mesh>
+                {/* Subtle Tactical Comms Earpiece Clip on Right Ear (for tactical outfit) */}
+                {isTactical && (
+                  <group position={[0.148, -0.002, -0.015]}>
+                    <mesh material={mats.gear}>
+                      <boxGeometry args={[0.024, 0.048, 0.042]} />
+                    </mesh>
+                    <mesh position={[-0.01, -0.028, -0.055]} rotation={[0.4, 0.25, 0]} material={mats.metal}>
+                      <cylinderGeometry args={[0.004, 0.004, 0.075, 6]} />
+                    </mesh>
+                  </group>
+                )}
+              </group>
+            ) : resolvedHeadwear === 'karakul' ? (
+              <group position={[0, 0.105, 0.008]} rotation={[0.08, 0, 0]}>
+                <mesh castShadow geometry={KARAKUL_CAP_GEO} material={mats.karakul} />
+                <mesh position={[0, -0.056, 0]} rotation={[Math.PI / 2, 0, 0]} geometry={KARAKUL_RIM_GEO} material={mats.karakul} />
+              </group>
+            ) : resolvedHeadwear === 'shawl' ? (
+              <group position={[0, 0.036, 0.02]} rotation={[0.16, 0, 0]}>
+                <mesh castShadow geometry={SHAWL_HOOD_GEO} material={mats.shawl} />
+                <mesh position={[0, 0.022, -0.015]} rotation={[Math.PI / 2 + 0.08, 0, 0]} geometry={KASABA_BAND_GEO} material={mats.trim} />
+              </group>
+            ) : (
+              <>
+                <mesh position={[0, 0.044, 0.005]} rotation={[0.12, 0, 0]} castShadow geometry={BEANIE_GEO} material={mats.beanie} />
+                <mesh position={[0, 0.052, 0.005]} rotation={[Math.PI / 2 + 0.12, 0, 0]} geometry={BEANIE_BRIM_GEO} material={mats.beanie} />
+              </>
+            )}
           </group>
 
           {/* Articulated Arms */}
@@ -780,14 +1228,26 @@ export const Player: React.FC = () => {
             </group>
           </group>
 
-          {/* Articulated Legs & Boots */}
+          {/* Articulated Legs, Tactical Cargo Pockets/Holster/Kneepads & Boots */}
           <group ref={rightLegRef} position={[hipHalf, -0.04, 0]}>
             <mesh position={[0, -0.2, 0]} castShadow geometry={THIGH_GEO} material={mats.pants} />
+            {isTactical && (
+              <>
+                <mesh position={[0.088, -0.2, 0]} geometry={CARGO_POCKET_GEO} material={mats.gear} />
+                <mesh position={[0, -0.2, 0]} rotation={[Math.PI / 2, 0, 0]} material={mats.gear}>
+                  <torusGeometry args={[0.082, 0.012, 6, 16]} />
+                </mesh>
+              </>
+            )}
             <group ref={rightCalfRef} position={[0, -0.42, 0]}>
               <mesh position={[0, -0.19, 0]} castShadow geometry={CALF_GEO} material={mats.pants} />
-              <mesh position={[0, -0.34, 0]} rotation={[Math.PI / 2, 0, 0]} material={mats.fur}>
-                <torusGeometry args={[0.068, 0.022, 8, 16]} />
-              </mesh>
+              {isTactical ? (
+                <mesh position={[0, -0.02, -0.068]} geometry={KNEEPAD_GEO} material={mats.gear} />
+              ) : (
+                <mesh position={[0, -0.34, 0]} rotation={[Math.PI / 2, 0, 0]} material={mats.fur}>
+                  <torusGeometry args={[0.068, 0.022, 8, 16]} />
+                </mesh>
+              )}
               <mesh position={[0, -0.42, -0.05]} castShadow geometry={BOOT_BODY_GEO} material={mats.boot} />
               <mesh position={[0, -0.48, -0.05]} geometry={BOOT_SOLE_GEO} material={mats.sole} />
             </group>
@@ -795,11 +1255,18 @@ export const Player: React.FC = () => {
 
           <group ref={leftLegRef} position={[-hipHalf, -0.04, 0]}>
             <mesh position={[0, -0.2, 0]} castShadow geometry={THIGH_GEO} material={mats.pants} />
+            {isTactical && (
+              <mesh position={[-0.088, -0.2, 0]} geometry={CARGO_POCKET_GEO} material={mats.pants} />
+            )}
             <group ref={leftCalfRef} position={[0, -0.42, 0]}>
               <mesh position={[0, -0.19, 0]} castShadow geometry={CALF_GEO} material={mats.pants} />
-              <mesh position={[0, -0.34, 0]} rotation={[Math.PI / 2, 0, 0]} material={mats.fur}>
-                <torusGeometry args={[0.068, 0.022, 8, 16]} />
-              </mesh>
+              {isTactical ? (
+                <mesh position={[0, -0.02, -0.068]} geometry={KNEEPAD_GEO} material={mats.gear} />
+              ) : (
+                <mesh position={[0, -0.34, 0]} rotation={[Math.PI / 2, 0, 0]} material={mats.fur}>
+                  <torusGeometry args={[0.068, 0.022, 8, 16]} />
+                </mesh>
+              )}
               <mesh position={[0, -0.42, -0.05]} castShadow geometry={BOOT_BODY_GEO} material={mats.boot} />
               <mesh position={[0, -0.48, -0.05]} geometry={BOOT_SOLE_GEO} material={mats.sole} />
             </group>
@@ -825,6 +1292,45 @@ export const Player: React.FC = () => {
             <meshBasicMaterial map={puffTex} color="#eef5fc" transparent opacity={0.45} depthWrite={false} side={THREE.DoubleSide} />
           </mesh>
         ))}
+      </group>
+
+      {/* Active Winter Shield Dome Visual Effect */}
+      <group ref={shieldFxRef} position={[0, 1.02, 0]} visible={false}>
+        <mesh geometry={SHIELD_DOME_GEO}>
+          <meshBasicMaterial color="#38bdf8" transparent opacity={0.22} depthWrite={false} side={THREE.DoubleSide} />
+        </mesh>
+        <mesh geometry={SHIELD_DOME_GEO} scale={1.01}>
+          <meshBasicMaterial color="#bae6fd" wireframe transparent opacity={0.28} depthWrite={false} />
+        </mesh>
+        <mesh ref={shieldRingRef} geometry={SHIELD_RING_GEO}>
+          <meshBasicMaterial color="#7dd3fc" transparent opacity={0.85} depthWrite={false} />
+        </mesh>
+      </group>
+
+      {/* Active Speed Boost Slipstream Visual Effect */}
+      <group ref={speedFxRef} visible={false}>
+        {[0, 1, 2].map((i) => (
+          <mesh key={`sr-${i}`} geometry={SPEED_RING_GEO}>
+            <meshBasicMaterial color="#22d3ee" transparent opacity={0.55} depthWrite={false} />
+          </mesh>
+        ))}
+        {[0, 1, 2, 3].map((i) => (
+          <mesh key={`sl-${i}`} geometry={SPEED_STREAK_GEO}>
+            <meshBasicMaterial color="#cffafe" transparent opacity={0.7} depthWrite={false} />
+          </mesh>
+        ))}
+      </group>
+
+      {/* Active Double Gems Multiplier Orbiting Aura */}
+      <group ref={doubleGemsFxRef} visible={false}>
+        {[0, 1].map((i) => (
+          <mesh key={`dg-${i}`} geometry={AURA_GEM_GEO}>
+            <meshStandardMaterial color="#fde047" emissive="#f59e0b" emissiveIntensity={2.0} metalness={0.8} roughness={0.1} />
+          </mesh>
+        ))}
+        <mesh position={[0, 0.04, 0]} rotation={[-Math.PI / 2, 0, 0]} geometry={AURA_FLOOR_RING_GEO}>
+          <meshBasicMaterial color="#fbbf24" transparent opacity={0.68} depthWrite={false} side={THREE.DoubleSide} />
+        </mesh>
       </group>
 
       <mesh ref={shadowRef} position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]} geometry={SHADOW_GEO} material={mats.shadow} />

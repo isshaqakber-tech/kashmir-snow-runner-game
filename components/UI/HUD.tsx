@@ -23,9 +23,29 @@ import {
   CloudFog,
   Volume2,
   VolumeX,
+  Shirt,
+  RotateCcw,
+  RotateCw,
+  Check,
+  X,
+  SlidersHorizontal,
+  Moon,
 } from 'lucide-react';
-import { useStore } from '../../store';
-import { GameStatus, KASHMIR_TARGET, KASHMIR_COLORS, ShopItem, RUN_SPEED_BASE, RoadStyle, Gender, WeatherMode } from '../../types';
+import { useStore, SPEED_BOOST_MULTIPLIER } from '../../store';
+import {
+  GameStatus,
+  KASHMIR_TARGET,
+  KASHMIR_COLORS,
+  ShopItem,
+  RUN_SPEED_BASE,
+  RoadStyle,
+  Gender,
+  WeatherMode,
+  POWERUP_DURATIONS,
+  OUTFIT_OPTIONS,
+  SCARF_COLOR_OPTIONS,
+  HeadwearStyle,
+} from '../../types';
 import { audio } from '../System/Audio';
 
 const ROAD_STYLE_OPTIONS: { id: RoadStyle; label: string; accent: string }[] = [
@@ -160,23 +180,72 @@ export const HUD: React.FC = () => {
     cycleRoadStyle,
     gender,
     setGender,
+    outfit,
+    setOutfit,
+    headwear,
+    setHeadwear,
+    scarfColor,
+    setScarfColor,
+    isCustomizing,
+    setIsCustomizing,
+    rotatePreview,
     weather,
     setWeather,
+    timeOfDay,
+    toggleTimeOfDay,
     isMusicMuted,
     toggleMusic,
+    isSfxMuted,
+    masterVolume,
+    musicVolume,
+    sfxVolume,
+    setAudioPanelOpen,
     levelAnnouncement,
     clearLevelAnnouncement,
+    speedBoostUntil,
+    shieldUntil,
+    doubleGemsUntil,
+    powerUpAnnouncement,
+    clearPowerUpAnnouncement,
   } = useStore();
 
+  const [nowTs, setNowTs] = useState(() => Date.now());
+  const hasAnyPowerUp = nowTs < speedBoostUntil || nowTs < shieldUntil || nowTs < doubleGemsUntil;
+
   useEffect(() => {
-    audio.setMusicMuted(isMusicMuted);
-  }, [isMusicMuted]);
+    if (speedBoostUntil === 0 && shieldUntil === 0 && doubleGemsUntil === 0) return;
+    setNowTs(Date.now());
+    const id = window.setInterval(() => {
+      const current = Date.now();
+      setNowTs(current);
+      if (current >= speedBoostUntil && current >= shieldUntil && current >= doubleGemsUntil) {
+        window.clearInterval(id);
+      }
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [speedBoostUntil, shieldUntil, doubleGemsUntil]);
+
+  useEffect(() => {
+    audio.setVolumes({
+      masterVolume,
+      musicVolume,
+      sfxVolume,
+      isMusicMuted,
+      isSfxMuted,
+    });
+  }, [masterVolume, musicVolume, sfxVolume, isMusicMuted, isSfxMuted]);
 
   useEffect(() => {
     if (!levelAnnouncement) return;
     const id = window.setTimeout(() => clearLevelAnnouncement(), 3200);
     return () => clearTimeout(id);
   }, [levelAnnouncement, clearLevelAnnouncement]);
+
+  useEffect(() => {
+    if (!powerUpAnnouncement) return;
+    const id = window.setTimeout(() => clearPowerUpAnnouncement(), 1800);
+    return () => clearTimeout(id);
+  }, [powerUpAnnouncement, clearPowerUpAnnouncement]);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -187,10 +256,13 @@ export const HUD: React.FC = () => {
       if (e.key === 'm' || e.key === 'M') {
         toggleMusic();
       }
+      if (e.key === 'n' || e.key === 'N') {
+        toggleTimeOfDay();
+      }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [status, cycleRoadStyle, toggleMusic]);
+  }, [status, cycleRoadStyle, toggleMusic, toggleTimeOfDay]);
 
   const containerClass =
     'absolute inset-0 pointer-events-none flex flex-col justify-between px-3 sm:px-4 md:px-6 pt-[max(0.6rem,env(safe-area-inset-top))] pb-[max(0.45rem,env(safe-area-inset-bottom))] z-50';
@@ -199,25 +271,289 @@ export const HUD: React.FC = () => {
     return <ShopScreen />;
   }
 
-  // --- LIVE 3D KASHMIR MENU WITH GENDER & ROUTE SELECTION ---
+  // --- LIVE 3D KASHMIR MENU WITH WARDROBE CUSTOMIZATION, GENDER & ROUTE SELECTION ---
   if (status === GameStatus.MENU) {
     const genderOptions: { id: Gender; label: string }[] = [
       { id: 'male', label: 'MALE' },
       { id: 'female', label: 'FEMALE' },
     ];
+    const headwearOptions: { id: HeadwearStyle; label: string }[] = [
+      { id: 'auto', label: 'AUTO' },
+      { id: 'hair', label: 'HAIR' },
+      { id: 'karakul', label: 'KARAKUL' },
+      { id: 'beanie', label: 'BEANIE' },
+      { id: 'shawl', label: 'SHAWL' },
+    ];
+    const currentOutfit = OUTFIT_OPTIONS.find((o) => o.id === outfit) || OUTFIT_OPTIONS[0];
+
+    if (isCustomizing) {
+      return (
+        <div className="absolute inset-0 pointer-events-none flex flex-col justify-between md:flex-row md:items-center md:justify-end px-3 sm:px-5 md:px-8 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.65rem,env(safe-area-inset-bottom))] z-[100]">
+          {/* Compact Top Bar on Mobile / Left Floating Controls */}
+          <div className="flex justify-between items-start w-full md:absolute md:top-6 md:left-6 md:right-auto md:w-auto gap-2">
+            <div className="bg-[#0e223d]/90 border border-white/25 rounded-xl px-3 py-1.5 text-white shadow-md">
+              <div className="text-[10px] font-mono tracking-[0.22em] text-amber-300 uppercase">
+                LIVE PREVIEW
+              </div>
+              <div className="text-sm sm:text-base font-cyber font-bold leading-tight">
+                {currentOutfit.label}
+              </div>
+            </div>
+
+            <div className="pointer-events-auto flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => rotatePreview(-Math.PI / 3)}
+                title="Rotate Left"
+                className="bg-[#0e223d]/90 hover:bg-[#17365d] border border-white/25 text-sky-100 p-2 rounded-xl cursor-pointer shadow-md"
+              >
+                <RotateCcw className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => rotatePreview(Math.PI / 3)}
+                title="Rotate Right"
+                className="bg-[#0e223d]/90 hover:bg-[#17365d] border border-white/25 text-sky-100 p-2 rounded-xl cursor-pointer shadow-md"
+              >
+                <RotateCw className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Sleek Wardrobe Panel (bottom drawer on mobile, side card on desktop) */}
+          <div className="pointer-events-auto w-full md:w-[370px] max-h-[54dvh] md:max-h-[86dvh] overflow-y-auto bg-[#0e223d]/95 border border-white/25 rounded-2xl p-3.5 sm:p-4 text-white shadow-[0_16px_42px_rgba(9,25,48,0.55)]">
+            <div className="flex items-center justify-between mb-2.5">
+              <div className="flex items-center gap-2">
+                <Shirt className="w-4 h-4 text-amber-300" />
+                <h2 className="text-sm sm:text-base font-cyber font-bold tracking-widest text-white">
+                  KASHMIR WARDROBE
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsCustomizing(false)}
+                className="text-sky-200/80 hover:text-white p-1 rounded-lg cursor-pointer"
+                title="Close Wardrobe"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Male / Female */}
+            <div className="grid grid-cols-2 gap-1.5 bg-[#09172b] p-1 rounded-lg border border-white/10 mb-3">
+              {genderOptions.map((opt) => {
+                const active = gender === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setGender(opt.id)}
+                    className={`py-1.5 rounded-md text-[11px] font-bold tracking-wider transition-colors cursor-pointer ${
+                      active ? 'bg-gradient-to-r from-amber-500 to-rose-600 text-white' : 'text-sky-200/75 hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Outfits Grid (Traditional Kashmiri & Winter Alpine) */}
+            <div className="text-[10px] font-mono tracking-widest text-sky-200/80 uppercase mb-1.5">
+              WINTER &amp; TRADITIONAL OUTFITS
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 mb-3">
+              {OUTFIT_OPTIONS.map((item) => {
+                const active = outfit === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setOutfit(item.id)}
+                    className={`text-left p-2 rounded-xl border transition-all cursor-pointer ${
+                      active
+                        ? 'bg-[#1a3558] border-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.3)]'
+                        : 'bg-[#09172b] border-white/10 hover:border-white/30'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1 mb-1">
+                      <div className="flex items-center gap-1">
+                        <span
+                          className="w-3.5 h-3.5 rounded-full border border-white/40 inline-block"
+                          style={{ backgroundColor: item.coatHex }}
+                        />
+                        <span
+                          className="w-2.5 h-2.5 rounded-full border border-white/30 inline-block"
+                          style={{ backgroundColor: item.trimHex }}
+                        />
+                      </div>
+                      {active && <Check className="w-3.5 h-3.5 text-amber-300" />}
+                    </div>
+                    <div className="text-[11px] font-bold text-white leading-tight">{item.label}</div>
+                    <div
+                      className={`text-[9px] font-mono tracking-wider mt-0.5 ${
+                        item.tag === 'TACTICAL'
+                          ? 'text-cyan-300'
+                          : item.tag === 'TRADITIONAL'
+                          ? 'text-amber-300'
+                          : 'text-sky-300/80'
+                      }`}
+                    >
+                      {item.tag}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Headwear Style */}
+            <div className="text-[10px] font-mono tracking-widest text-sky-200/80 uppercase mb-1.5">
+              HEADWEAR
+            </div>
+            <div className="grid grid-cols-5 gap-1 bg-[#09172b] p-1 rounded-lg border border-white/10 mb-3">
+              {headwearOptions.map((opt) => {
+                const active = headwear === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setHeadwear(opt.id)}
+                    className={`py-1.5 px-1 rounded-md text-[9px] sm:text-[10px] font-bold tracking-wide transition-colors cursor-pointer ${
+                      active ? 'bg-sky-500/35 text-white border border-sky-300/70' : 'text-sky-200/70 hover:text-white border border-transparent'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Scarf / Pashmina Dye Swatches */}
+            <div className="text-[10px] font-mono tracking-widest text-sky-200/80 uppercase mb-1.5">
+              SCARF &amp; PASHMINA COLOR
+            </div>
+            <div className="flex items-center justify-between gap-1.5 bg-[#09172b] p-2 rounded-xl border border-white/10 mb-3.5">
+              {SCARF_COLOR_OPTIONS.map((swatch) => {
+                const active = scarfColor === swatch.id;
+                const fill = swatch.hex || currentOutfit.scarfHex;
+                return (
+                  <button
+                    key={swatch.id}
+                    type="button"
+                    title={swatch.label}
+                    onClick={() => setScarfColor(swatch.id)}
+                    className={`flex flex-col items-center gap-0.5 cursor-pointer flex-1`}
+                  >
+                    <span
+                      className={`w-6 h-6 rounded-full border-2 transition-transform ${
+                        active ? 'border-amber-300 scale-110 shadow-[0_0_8px_rgba(251,191,36,0.6)]' : 'border-white/30'
+                      }`}
+                      style={{ backgroundColor: fill }}
+                    />
+                    <span className={`text-[8px] font-mono ${active ? 'text-amber-300 font-bold' : 'text-sky-200/70'}`}>
+                      {swatch.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setIsCustomizing(false)}
+                className="py-2.5 bg-white/10 hover:bg-white/20 border border-white/25 text-white font-bold text-xs tracking-wider rounded-xl cursor-pointer"
+              >
+                DONE
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  audio.init();
+                  startGame();
+                }}
+                className="py-2.5 bg-gradient-to-r from-amber-500 to-rose-600 hover:brightness-110 text-white font-black text-xs font-cyber tracking-wider rounded-xl flex items-center justify-center cursor-pointer"
+              >
+                PLAY <Play className="ml-1.5 w-3.5 h-3.5 fill-white" />
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
 
     return (
       <div className="absolute inset-0 pointer-events-none flex flex-col justify-between items-center px-3.5 sm:px-5 md:px-8 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] z-[100]">
+        {/* Floating Top-Right Day/Night & Audio Settings Controls on Menu */}
+        <div className="absolute top-[max(0.8rem,env(safe-area-inset-top))] right-3.5 sm:right-5 md:right-8 pointer-events-auto flex items-center gap-1.5">
+          <button
+            type="button"
+            data-hud-control="true"
+            onClick={toggleTimeOfDay}
+            title={timeOfDay === 'night' ? 'Switch to Day View' : 'Switch to Night View'}
+            className={`border p-2 rounded-xl cursor-pointer shadow-md flex items-center gap-1 text-[10px] font-mono font-bold transition-colors ${
+              timeOfDay === 'night'
+                ? 'bg-indigo-950/90 border-indigo-300/60 text-indigo-200 hover:bg-indigo-900'
+                : 'bg-[#0e223d]/90 border-white/25 text-amber-200 hover:bg-[#17365d]'
+            }`}
+          >
+            {timeOfDay === 'night' ? <Moon className="w-4 h-4 text-sky-200" /> : <Sun className="w-4 h-4 text-amber-300" />}
+            <span className="hidden sm:inline">{timeOfDay === 'night' ? 'NIGHT' : 'DAY'}</span>
+          </button>
+          <button
+            type="button"
+            data-hud-control="true"
+            onClick={() => {
+              audio.init();
+              toggleMusic();
+            }}
+            title={isMusicMuted ? 'Unmute Kashmiri Music' : 'Mute Kashmiri Music'}
+            className="bg-[#0e223d]/90 hover:bg-[#17365d] border border-white/25 p-2 rounded-xl text-sky-200 hover:text-amber-300 cursor-pointer shadow-md"
+          >
+            {isMusicMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4 text-amber-300" />}
+          </button>
+          <button
+            type="button"
+            data-hud-control="true"
+            onClick={() => {
+              audio.init();
+              setAudioPanelOpen(true);
+            }}
+            title="Audio Settings"
+            className="bg-[#0e223d]/90 hover:bg-[#17365d] border border-white/25 p-2 rounded-xl text-sky-200 hover:text-amber-300 cursor-pointer shadow-md"
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+          </button>
+        </div>
+
         {/* Crisp Floating Top Title over Live Snowy Himalayan Sky */}
         <div className="flex flex-col items-center text-center mt-0.5 md:mt-3">
-          <div className="text-[10px] md:text-xs font-mono tracking-[0.3em] md:tracking-[0.35em] text-[#17365d] font-bold uppercase mb-0.5 md:mb-1 drop-shadow-[0_1px_2px_rgba(255,255,255,0.9)]">
+          <div
+            className={`text-[10px] md:text-xs font-mono tracking-[0.3em] md:tracking-[0.35em] font-bold uppercase mb-0.5 md:mb-1 ${
+              timeOfDay === 'night'
+                ? 'text-sky-200 drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]'
+                : 'text-[#17365d] drop-shadow-[0_1px_2px_rgba(255,255,255,0.9)]'
+            }`}
+          >
             GULMARG &bull; SONMARG &bull; PAHALGAM
           </div>
-          <h1 className="text-3xl sm:text-5xl md:text-6xl font-black font-cyber tracking-widest text-[#0f2544] drop-shadow-[0_2px_10px_rgba(255,255,255,0.85)]">
+          <h1
+            className={`text-3xl sm:text-5xl md:text-6xl font-black font-cyber tracking-widest ${
+              timeOfDay === 'night'
+                ? 'text-white drop-shadow-[0_2px_14px_rgba(147,197,253,0.65)]'
+                : 'text-[#0f2544] drop-shadow-[0_2px_10px_rgba(255,255,255,0.85)]'
+            }`}
+          >
             KASHMIR
           </h1>
-          <div className="text-[11px] md:text-sm font-bold tracking-[0.26em] text-[#be123c] drop-shadow-[0_1px_2px_rgba(255,255,255,0.9)] mt-0.5">
-            SNOW RUNNER
+          <div
+            className={`text-[11px] md:text-sm font-bold tracking-[0.26em] mt-0.5 ${
+              timeOfDay === 'night'
+                ? 'text-amber-300 drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]'
+                : 'text-[#be123c] drop-shadow-[0_1px_2px_rgba(255,255,255,0.9)]'
+            }`}
+          >
+            SNOW RUNNER {timeOfDay === 'night' ? '• NIGHT' : ''}
           </div>
         </div>
 
@@ -302,21 +638,31 @@ export const HUD: React.FC = () => {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              audio.init();
-              startGame();
-            }}
-            className="w-full py-3.5 bg-gradient-to-r from-amber-500 via-orange-500 to-rose-600 hover:brightness-110 text-white font-black text-lg font-cyber tracking-[0.18em] rounded-xl transition-transform active:scale-[0.98] flex items-center justify-center cursor-pointer shadow-[0_6px_22px_rgba(245,158,11,0.35)]"
-          >
-            START RUN <Play className="ml-2 w-5 h-5 fill-white" />
-          </button>
+          <div className="grid grid-cols-[auto_1fr] gap-2">
+            <button
+              type="button"
+              onClick={() => setIsCustomizing(true)}
+              className="px-3.5 sm:px-4 py-3.5 bg-[#163052] hover:bg-[#1e406d] border border-amber-300/50 text-amber-200 font-bold text-xs sm:text-sm tracking-wider rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <Shirt className="w-4 h-4 text-amber-300" /> OUTFITS
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                audio.init();
+                startGame();
+              }}
+              className="w-full py-3.5 bg-gradient-to-r from-amber-500 via-orange-500 to-rose-600 hover:brightness-110 text-white font-black text-base sm:text-lg font-cyber tracking-[0.16em] sm:tracking-[0.18em] rounded-xl transition-transform active:scale-[0.98] flex items-center justify-center cursor-pointer shadow-[0_6px_22px_rgba(245,158,11,0.35)]"
+            >
+              START RUN <Play className="ml-2 w-5 h-5 fill-white" />
+            </button>
+          </div>
 
           <p className="text-sky-200/75 text-[10px] md:text-[11px] font-mono mt-2.5 text-center tracking-wider">
-            COLLECT ALL 7 KASHMIR GEMS FOR NEXT WEATHER &bull; R ROAD &bull; M MUSIC
+            OUTFIT: {currentOutfit.label.toUpperCase()} &bull; N NIGHT &bull; R ROAD &bull; M MUSIC
           </p>
-          <p className="text-amber-200/95 text-[11px] md:text-xs font-semibold mt-1.5 text-center tracking-wide">
+          <p className="text-amber-200/95 text-[11px] md:text-xs font-semibold mt-1 text-center tracking-wide">
             Game developed by &copy; Isshaq Akber Ganaie
           </p>
         </div>
@@ -420,6 +766,14 @@ export const HUD: React.FC = () => {
     );
   }
 
+  const speedRemaining = Math.max(0, speedBoostUntil - nowTs);
+  const shieldRemaining = Math.max(0, shieldUntil - nowTs);
+  const doubleRemaining = Math.max(0, doubleGemsUntil - nowTs);
+  const isSpeedBoost = speedRemaining > 0;
+  const isShieldBoost = shieldRemaining > 0 || isImmortalityActive;
+  const isDoubleBoost = doubleRemaining > 0;
+  const displaySpeedPct = Math.round(((speed * (isSpeedBoost ? SPEED_BOOST_MULTIPLIER : 1)) / RUN_SPEED_BASE) * 100);
+
   // --- ACTIVE GAMEPLAY HUD ---
   return (
     <div className={containerClass}>
@@ -427,13 +781,26 @@ export const HUD: React.FC = () => {
       <div className="flex flex-col items-center w-full gap-1.5 sm:gap-2">
         {/* Row 1: Score (+ mobile speed) | Level Pill (desktop only) | Mute + Hearts */}
         <div className="flex justify-between items-center w-full gap-2">
-          <div className="flex items-center gap-1.5 bg-[#0e223d]/90 px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-xl border border-white/25 shadow-md">
+          <div
+            className={`flex items-center gap-1.5 bg-[#0e223d]/90 px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-xl border shadow-md transition-colors ${
+              isDoubleBoost ? 'border-amber-300 shadow-[0_0_14px_rgba(245,158,11,0.55)]' : 'border-white/25'
+            }`}
+          >
             <div className="text-xl sm:text-2xl md:text-4xl font-bold text-amber-300 font-cyber leading-none">
               {score.toLocaleString()}
             </div>
-            <div className="flex sm:hidden items-center gap-0.5 text-[10px] font-mono font-bold text-sky-100 border-l border-white/20 pl-1.5 ml-0.5">
-              <Zap className="w-3 h-3 text-amber-300" />
-              {Math.round((speed / RUN_SPEED_BASE) * 100)}%
+            {isDoubleBoost && (
+              <span className="text-[10px] sm:text-xs font-black font-mono text-amber-950 bg-amber-300 px-1.5 py-0.5 rounded-md leading-none">
+                2X
+              </span>
+            )}
+            <div
+              className={`flex sm:hidden items-center gap-0.5 text-[10px] font-mono font-bold border-l border-white/20 pl-1.5 ml-0.5 ${
+                isSpeedBoost ? 'text-cyan-300' : 'text-sky-100'
+              }`}
+            >
+              <Zap className={`w-3 h-3 ${isSpeedBoost ? 'text-cyan-300' : 'text-amber-300'}`} />
+              {displaySpeedPct}%
             </div>
           </div>
 
@@ -441,7 +808,7 @@ export const HUD: React.FC = () => {
             LVL {level}/3 &bull; {weather.toUpperCase()} &bull; {collectedLetters.length}/7 GEMS
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-1 sm:gap-1.5 md:gap-2">
             <button
               type="button"
               data-hud-control="true"
@@ -453,6 +820,19 @@ export const HUD: React.FC = () => {
               className="pointer-events-auto bg-[#0e223d]/90 p-1.5 sm:p-2 rounded-xl border border-white/25 text-sky-200 hover:text-amber-300 transition-colors cursor-pointer shadow-md"
             >
               {isMusicMuted ? <VolumeX className="w-4 h-4 sm:w-5 sm:h-5" /> : <Volume2 className="w-4 h-4 sm:w-5 sm:h-5 text-amber-300" />}
+            </button>
+
+            <button
+              type="button"
+              data-hud-control="true"
+              onClick={() => {
+                audio.init();
+                setAudioPanelOpen(true);
+              }}
+              title="Audio Volume Settings"
+              className="pointer-events-auto bg-[#0e223d]/90 p-1.5 sm:p-2 rounded-xl border border-white/25 text-sky-200 hover:text-amber-300 transition-colors cursor-pointer shadow-md"
+            >
+              <SlidersHorizontal className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
 
             <div className="flex items-center space-x-1 sm:space-x-1.5 md:space-x-2 bg-[#0e223d]/90 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-white/25 shadow-md">
@@ -503,10 +883,66 @@ export const HUD: React.FC = () => {
           </div>
         )}
 
-        {/* Active Shield Indicator */}
-        {isImmortalityActive && (
-          <div className="bg-amber-500 text-white px-3.5 py-1 rounded-full font-bold text-xs sm:text-sm md:text-base flex items-center shadow-lg">
-            <Shield className="mr-1.5 w-4 h-4 fill-white" /> WINTER SHIELD
+        {/* Power-Up Pickup Flash Toast */}
+        {powerUpAnnouncement && (
+          <div className="bg-[#0e223d]/95 border border-cyan-300/70 text-white px-4 py-1 rounded-full font-cyber font-bold text-[11px] sm:text-xs tracking-widest shadow-lg whitespace-nowrap">
+            {powerUpAnnouncement}
+          </div>
+        )}
+
+        {/* Active Power-Up Countdown Pills with Progress Bars */}
+        {(hasAnyPowerUp || isShieldBoost) && (
+          <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+            {isSpeedBoost && (
+              <div className="bg-[#0e223d]/90 border border-cyan-300/70 rounded-lg px-2.5 py-1 min-w-[82px] shadow-md">
+                <div className="flex items-center justify-between gap-1.5 text-[10px] font-mono font-bold text-cyan-200">
+                  <span className="flex items-center gap-0.5">
+                    <Zap className="w-3 h-3 text-cyan-300" /> SPEED
+                  </span>
+                  <span>{(speedRemaining / 1000).toFixed(1)}s</span>
+                </div>
+                <div className="w-full h-1 bg-white/15 rounded-full mt-0.5 overflow-hidden">
+                  <div
+                    className="h-full bg-cyan-400 transition-all duration-100"
+                    style={{ width: `${Math.min(100, (speedRemaining / POWERUP_DURATIONS.SPEED) * 100)}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {isShieldBoost && (
+              <div className="bg-[#0e223d]/90 border border-sky-300/70 rounded-lg px-2.5 py-1 min-w-[82px] shadow-md">
+                <div className="flex items-center justify-between gap-1.5 text-[10px] font-mono font-bold text-sky-200">
+                  <span className="flex items-center gap-0.5">
+                    <Shield className="w-3 h-3 text-sky-300" /> SHIELD
+                  </span>
+                  <span>{(shieldRemaining / 1000).toFixed(1)}s</span>
+                </div>
+                <div className="w-full h-1 bg-white/15 rounded-full mt-0.5 overflow-hidden">
+                  <div
+                    className="h-full bg-sky-400 transition-all duration-100"
+                    style={{ width: `${Math.min(100, (shieldRemaining / POWERUP_DURATIONS.SHIELD) * 100)}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {isDoubleBoost && (
+              <div className="bg-[#0e223d]/90 border border-amber-300/80 rounded-lg px-2.5 py-1 min-w-[86px] shadow-md">
+                <div className="flex items-center justify-between gap-1.5 text-[10px] font-mono font-bold text-amber-200">
+                  <span className="flex items-center gap-0.5">
+                    <Diamond className="w-3 h-3 text-amber-300" /> 2X GEMS
+                  </span>
+                  <span>{(doubleRemaining / 1000).toFixed(1)}s</span>
+                </div>
+                <div className="w-full h-1 bg-white/15 rounded-full mt-0.5 overflow-hidden">
+                  <div
+                    className="h-full bg-amber-400 transition-all duration-100"
+                    style={{ width: `${Math.min(100, (doubleRemaining / POWERUP_DURATIONS.DOUBLE_GEMS) * 100)}%` }}
+                  />
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -563,18 +999,42 @@ export const HUD: React.FC = () => {
                   </button>
                 );
               })}
+              <button
+                type="button"
+                data-hud-control="true"
+                onClick={toggleTimeOfDay}
+                title={timeOfDay === 'night' ? 'Switch to Day View (N)' : 'Switch to Night View (N)'}
+                className={`px-1.5 sm:px-2 py-0.5 sm:py-1 text-[9px] sm:text-[10px] md:text-xs font-mono font-bold rounded flex items-center gap-1 transition-colors cursor-pointer ${
+                  timeOfDay === 'night'
+                    ? 'bg-indigo-500/40 text-indigo-100 border border-indigo-300/70'
+                    : 'text-amber-200 hover:text-white border border-transparent'
+                }`}
+              >
+                {timeOfDay === 'night' ? <Moon className="w-3 h-3 text-sky-200" /> : <Sun className="w-3 h-3 text-amber-300" />}
+                <span className="hidden md:inline">{timeOfDay === 'night' ? 'NIGHT' : 'DAY'}</span>
+              </button>
             </div>
           </div>
 
-          <div className="hidden sm:flex items-center space-x-2 text-white bg-[#0e223d]/90 px-3 py-1.5 rounded-lg border border-white/20 shadow-md">
-            <Zap className="w-4 h-4 md:w-5 md:h-5 text-amber-300" />
-            <span className="font-mono text-sm md:text-base font-bold">
-              {Math.round((speed / RUN_SPEED_BASE) * 100)}%
+          <div
+            className={`hidden sm:flex items-center space-x-2 text-white bg-[#0e223d]/90 px-3 py-1.5 rounded-lg border shadow-md transition-colors ${
+              isSpeedBoost ? 'border-cyan-300/80 shadow-[0_0_12px_rgba(34,211,238,0.45)]' : 'border-white/20'
+            }`}
+          >
+            <Zap className={`w-4 h-4 md:w-5 md:h-5 ${isSpeedBoost ? 'text-cyan-300' : 'text-amber-300'}`} />
+            <span className={`font-mono text-sm md:text-base font-bold ${isSpeedBoost ? 'text-cyan-200' : ''}`}>
+              {displaySpeedPct}%
             </span>
           </div>
         </div>
 
-        <div className="w-full text-center text-[10px] md:text-[11px] font-semibold tracking-wide text-[#0f2544] drop-shadow-[0_1px_2px_rgba(255,255,255,0.95)] leading-tight">
+        <div
+          className={`w-full text-center text-[10px] md:text-[11px] font-semibold tracking-wide leading-tight ${
+            timeOfDay === 'night'
+              ? 'text-sky-100/95 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]'
+              : 'text-[#0f2544] drop-shadow-[0_1px_2px_rgba(255,255,255,0.95)]'
+          }`}
+        >
           Game developed by &copy; Isshaq Akber Ganaie
         </div>
       </div>

@@ -11,6 +11,7 @@ import { Player } from './components/World/Player';
 import { LevelManager } from './components/World/LevelManager';
 import { Effects } from './components/World/Effects';
 import { HUD } from './components/UI/HUD';
+import { AudioSettingsPanel } from './components/UI/AudioSettingsPanel';
 import { useStore } from './store';
 import { GameStatus } from './types';
 
@@ -21,7 +22,7 @@ const _currentLook = new THREE.Vector3(0, 1.0, -6);
 
 const CameraController = () => {
   const { camera, size } = useThree();
-  const { laneCount, status } = useStore();
+  const { laneCount, status, isCustomizing } = useStore();
   const lookInitialized = useRef(false);
 
   useFrame((_, delta) => {
@@ -30,15 +31,25 @@ const CameraController = () => {
     const isPortrait = aspect < 0.85;
     const isMobile = aspect < 1.2;
 
-    const targetFov = isPortrait ? 64 : isMobile ? 58 : 54;
+    const isSpeedBoost = status === GameStatus.PLAYING && Date.now() < useStore.getState().speedBoostUntil;
+    const baseFov = isPortrait ? 64 : isMobile ? 58 : 54;
+    const targetFov = baseFov + (isSpeedBoost ? 7 : 0);
     if (camera instanceof THREE.PerspectiveCamera && Math.abs(camera.fov - targetFov) > 0.05) {
       camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-6 * safeDelta));
       camera.updateProjectionMatrix();
     }
 
     if (status === GameStatus.MENU) {
-      // Showcase framing: keeps full human runner clearly visible above bottom dock on both mobile and desktop
-      if (isPortrait) {
+      if (isCustomizing) {
+        // Live Wardrobe close-up framing: full head-to-boot view clear of customization panel
+        if (isPortrait) {
+          _targetPos.set(0.08, 1.48, 4.95);
+          _targetLook.set(0, -0.05, 0);
+        } else {
+          _targetPos.set(0.95, 1.42, 3.85);
+          _targetLook.set(0.75, 0.9, 0);
+        }
+      } else if (isPortrait) {
         _targetPos.set(0.3, 1.9, 6.4);
         _targetLook.set(0, -0.45, -3.5);
       } else if (isMobile) {
@@ -96,6 +107,7 @@ function App() {
   return (
     <div className="fixed inset-0 w-full h-[100dvh] bg-[#cfe4f7] overflow-hidden select-none touch-none">
       <HUD />
+      <AudioSettingsPanel />
       <Canvas
         shadows
         dpr={[1, 1.5]}

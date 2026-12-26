@@ -6,7 +6,7 @@
 import React, { useRef, useMemo, useEffect } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { useStore } from '../../store';
+import { useStore, getEffectiveSpeed } from '../../store';
 import { LANE_WIDTH, WeatherMode } from '../../types';
 import { Road } from './Road';
 
@@ -134,6 +134,76 @@ const WEATHER_PRESETS: Record<WeatherMode, WeatherVisuals> = {
   },
 };
 
+const NIGHT_WEATHER_PRESETS: Record<WeatherMode, WeatherVisuals> = {
+  snowfall: {
+    fogColor: '#0e1b30',
+    fogNear: 28,
+    fogFar: 145,
+    skyTop: '#030814',
+    skyMid: '#0c1d38',
+    skyHorizon: '#1d3659',
+    cloudDensity: 0.54,
+    cloudColor: '#364d6d',
+    cloudShadow: '#0a1628',
+    sunIntensity: 1.15,
+    sunColor: '#b8d4ff',
+    hemiSky: '#476ba0',
+    hemiGround: '#1c2c42',
+    hemiIntensity: 0.95,
+    snowSpeedMult: 1.05,
+    snowWindX: 1.2,
+    snowOpacity: 0.92,
+    snowVisibleRatio: 1.0,
+    mistOpacity: 0.2,
+  },
+  sunny: {
+    fogColor: '#0b1729',
+    fogNear: 38,
+    fogFar: 175,
+    skyTop: '#020612',
+    skyMid: '#0a1a33',
+    skyHorizon: '#193254',
+    cloudDensity: 0.22,
+    cloudColor: '#3f5a7e',
+    cloudShadow: '#0c182c',
+    sunIntensity: 1.35,
+    sunColor: '#c4dcff',
+    hemiSky: '#4e77b3',
+    hemiGround: '#1f314a',
+    hemiIntensity: 1.0,
+    snowSpeedMult: 0.55,
+    snowWindX: 0.35,
+    snowOpacity: 0.65,
+    snowVisibleRatio: 0.32,
+    mistOpacity: 0.08,
+  },
+  blizzard: {
+    fogColor: '#0c1626',
+    fogNear: 18,
+    fogFar: 92,
+    skyTop: '#050b16',
+    skyMid: '#122138',
+    skyHorizon: '#233856',
+    cloudDensity: 0.85,
+    cloudColor: '#2e4159',
+    cloudShadow: '#0c1524',
+    sunIntensity: 0.82,
+    sunColor: '#9fc0eb',
+    hemiSky: '#3b577d',
+    hemiGround: '#182436',
+    hemiIntensity: 1.05,
+    snowSpeedMult: 1.95,
+    snowWindX: 4.8,
+    snowOpacity: 0.95,
+    snowVisibleRatio: 1.0,
+    mistOpacity: 0.34,
+  },
+};
+
+function getPreset(weather: WeatherMode, isNight: boolean): WeatherVisuals {
+  return isNight ? NIGHT_WEATHER_PRESETS[weather] : WEATHER_PRESETS[weather];
+}
+
 // --- Procedural Outdoor Alpine PMREM Environment Map (Real Sky/Snow Reflections on Cars & Wet Road!) ---
 const OutdoorEnvMap: React.FC = () => {
   const { gl, scene } = useThree();
@@ -211,6 +281,7 @@ const WinterSkyDome: React.FC = () => {
   const uniforms = useMemo(
     () => ({
       uTime: { value: 0 },
+      uNightMix: { value: 0 },
       uTopColor: { value: new THREE.Color(WEATHER_PRESETS.snowfall.skyTop) },
       uMidColor: { value: new THREE.Color(WEATHER_PRESETS.snowfall.skyMid) },
       uHorizonColor: { value: new THREE.Color(WEATHER_PRESETS.snowfall.skyHorizon) },
@@ -219,16 +290,20 @@ const WinterSkyDome: React.FC = () => {
       uCloudDensity: { value: WEATHER_PRESETS.snowfall.cloudDensity },
       uSunDir: { value: new THREE.Vector3(0.24, 0.28, -0.92).normalize() },
       uSunColor: { value: new THREE.Color('#fff2d2') },
+      uMoonColor: { value: new THREE.Color('#dcebff') },
     }),
     []
   );
 
   useFrame((state, delta) => {
     if (!matRef.current) return;
-    const w = WEATHER_PRESETS[useStore.getState().weather];
+    const { weather, timeOfDay } = useStore.getState();
+    const isNight = timeOfDay === 'night';
+    const w = getPreset(weather, isNight);
     const safeDelta = Math.min(delta, 0.05);
     const u = matRef.current.uniforms;
     u.uTime.value = state.clock.elapsedTime;
+    u.uNightMix.value = THREE.MathUtils.lerp(u.uNightMix.value, isNight ? 1 : 0, safeDelta * 2.4);
     u.uTopColor.value.lerp(_color.set(w.skyTop), safeDelta * 2.2);
     u.uMidColor.value.lerp(_color.set(w.skyMid), safeDelta * 2.2);
     u.uHorizonColor.value.lerp(_color.set(w.skyHorizon), safeDelta * 2.2);
@@ -255,6 +330,7 @@ const WinterSkyDome: React.FC = () => {
         fragmentShader={`
           varying vec3 vWorldDir;
           uniform float uTime;
+          uniform float uNightMix;
           uniform vec3 uTopColor;
           uniform vec3 uMidColor;
           uniform vec3 uHorizonColor;
@@ -263,6 +339,7 @@ const WinterSkyDome: React.FC = () => {
           uniform float uCloudDensity;
           uniform vec3 uSunDir;
           uniform vec3 uSunColor;
+          uniform vec3 uMoonColor;
 
           float hash(vec2 p) {
             return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -295,11 +372,40 @@ const WinterSkyDome: React.FC = () => {
             vec3 sky = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.28, h));
             sky = mix(sky, uTopColor, smoothstep(0.25, 0.85, h));
 
-            // Realistic Mie solar scatter behind drifting alpine clouds
+            // Crisp twinkling Himalayan starfield visible at night above horizon
+            if (uNightMix > 0.01 && dir.y > 0.03) {
+              vec2 starGrid = dir.xz / (dir.y + 0.35) * 95.0;
+              vec2 cell = floor(starGrid);
+              vec2 local = fract(starGrid) - 0.5;
+              float rnd = hash(cell);
+              if (rnd > 0.968) {
+                float d = length(local);
+                float twinkle = 0.6 + 0.4 * sin(uTime * (2.2 + rnd * 5.0) + rnd * 40.0);
+                float star = smoothstep(0.18, 0.0, d) * twinkle;
+                float elevMask = smoothstep(0.04, 0.32, dir.y);
+                sky += vec3(0.84, 0.91, 1.0) * star * uNightMix * elevMask * (1.25 - uCloudDensity * 0.85);
+              }
+              // Faint second layer of tiny Milky Way dust stars
+              vec2 microGrid = dir.xz / (dir.y + 0.4) * 185.0 + vec2(7.3, 19.1);
+              float mr = hash(floor(microGrid));
+              if (mr > 0.985) {
+                sky += vec3(0.68, 0.8, 1.0) * 0.55 * uNightMix * smoothstep(0.06, 0.35, dir.y) * (1.0 - uCloudDensity * 0.8);
+              }
+            }
+
+            // Realistic Mie solar scatter (Day) vs crisp full snow moon (Night)
             float sunDot = max(dot(dir, uSunDir), 0.0);
             float sunHalo = pow(sunDot, 10.0) * 0.34;
             float sunDisc = smoothstep(0.996, 0.9992, sunDot) * (1.2 - uCloudDensity * 0.65);
-            sky += uSunColor * (sunHalo + max(sunDisc, 0.0));
+            vec3 dayGlow = uSunColor * (sunHalo + max(sunDisc, 0.0));
+
+            vec3 moonDir = normalize(vec3(-0.22, 0.34, -0.91));
+            float moonDot = max(dot(dir, moonDir), 0.0);
+            float moonHalo = pow(moonDot, 14.0) * 0.38;
+            float moonDisc = smoothstep(0.9982, 0.999, moonDot) * (1.35 - uCloudDensity * 0.6);
+            vec3 nightGlow = uMoonColor * (moonHalo + max(moonDisc, 0.0));
+
+            sky += mix(dayGlow, nightGlow, uNightMix);
 
             // Layered drifting winter clouds projected onto sky dome
             if (dir.y > 0.02) {
@@ -310,12 +416,11 @@ const WinterSkyDome: React.FC = () => {
               float cloudShape = n * 0.72 + detail * 0.28;
               float threshold = 1.0 - uCloudDensity * 0.68;
               float mask = smoothstep(threshold - 0.16, threshold + 0.22, cloudShape);
-              mask *= smoothstep(0.02, 0.22, dir.y); // Soft dissolve at horizon haze
+              mask *= smoothstep(0.02, 0.22, dir.y);
 
-              // Sunlit top vs cool overcast base
-              float light = smoothstep(0.28, 0.78, detail + sunDot * 0.35);
+              float light = smoothstep(0.28, 0.78, detail + mix(sunDot, moonDot, uNightMix) * 0.35);
               vec3 cCol = mix(uCloudShadow, uCloudColor, light);
-              cCol += uSunColor * pow(sunDot, 6.0) * 0.22 * (1.0 - mask * 0.35);
+              cCol += mix(uSunColor * pow(sunDot, 6.0) * 0.22, uMoonColor * pow(moonDot, 8.0) * 0.26, uNightMix) * (1.0 - mask * 0.35);
 
               sky = mix(sky, cCol, mask * 0.9);
             }
@@ -519,7 +624,7 @@ const SnowValleyTerrain: React.FC = () => {
   }, [terrainGeo, snowTex]);
 
   useFrame((_, delta) => {
-    const speed = useStore.getState().speed;
+    const speed = getEffectiveSpeed(useStore.getState());
     if (speed > 0) {
       scrollOffset.current += speed * Math.min(delta, 0.05) * 0.06;
       snowTex.map.offset.y = scrollOffset.current;
@@ -565,8 +670,11 @@ const FallingSnow: React.FC = () => {
   useFrame((state, delta) => {
     if (!pointsRef.current || !matRef.current) return;
     const safeDelta = Math.min(delta, 0.05);
-    const { speed, weather, collectedLetters, snowFlurryBoost } = useStore.getState();
-    const w = WEATHER_PRESETS[weather];
+    const stateData = useStore.getState();
+    const { weather, collectedLetters, snowFlurryBoost, timeOfDay } = stateData;
+    const isNight = timeOfDay === 'night';
+    const speed = getEffectiveSpeed(stateData);
+    const w = getPreset(weather, isNight);
     const t = state.clock.elapsedTime;
     const pos = pointsRef.current.geometry.attributes.position.array as Float32Array;
 
@@ -581,6 +689,7 @@ const FallingSnow: React.FC = () => {
 
     matRef.current.opacity = THREE.MathUtils.lerp(matRef.current.opacity, targetOpacity, safeDelta * 2.8);
     matRef.current.size = THREE.MathUtils.lerp(matRef.current.size, targetSize, safeDelta * 2.5);
+    matRef.current.color.lerp(_color.set(isNight ? '#cfe3ff' : '#ffffff'), safeDelta * 2.5);
 
     for (let i = 0; i < count; i++) {
       if (i >= activeCount) {
@@ -654,7 +763,9 @@ const ValleyMist: React.FC = () => {
 
   useFrame((state, delta) => {
     if (!groupRef.current) return;
-    const w = WEATHER_PRESETS[useStore.getState().weather];
+    const { weather, timeOfDay } = useStore.getState();
+    const isNight = timeOfDay === 'night';
+    const w = getPreset(weather, isNight);
     const t = state.clock.elapsedTime;
     const safeDelta = Math.min(delta, 0.05);
 
@@ -666,6 +777,7 @@ const ValleyMist: React.FC = () => {
       const mat = mesh.material as THREE.MeshBasicMaterial;
       if (mat) {
         mat.opacity = THREE.MathUtils.lerp(mat.opacity, w.mistOpacity * (0.65 + (idx % 3) * 0.16), safeDelta * 2);
+        mat.color.lerp(_color.set(isNight ? '#243c5e' : '#e7eff7'), safeDelta * 2);
       }
     });
   });
@@ -777,8 +889,8 @@ const DeodarPineForest: React.FC = () => {
   useFrame((_, delta) => {
     if (!trunkRef.current || !b1Ref.current || !b2Ref.current || !b3Ref.current || !b4Ref.current) return;
     const safeDelta = Math.min(delta, 0.05);
-    const speed = useStore.getState().speed;
-    scrollOffset.current += (speed > 0 ? speed : 0) * safeDelta;
+    const speed = getEffectiveSpeed(useStore.getState());
+    scrollOffset.current += speed * safeDelta;
     const halfRoad = (laneCount * LANE_WIDTH) / 2 + 1.85;
 
     for (let i = 0; i < TREE_COUNT; i++) {
@@ -881,6 +993,8 @@ const DeodarPineForest: React.FC = () => {
 // --- Authentic Kashmiri Wooden Mountain Chalets with Chimney Smoke ---
 const KashmiriChalets: React.FC = () => {
   const laneCount = useStore((state) => state.laneCount);
+  const timeOfDay = useStore((state) => state.timeOfDay);
+  const isNight = timeOfDay === 'night';
   const groupRef = useRef<THREE.Group>(null);
   const smokeRef = useRef<THREE.Group>(null);
   const scrollOffset = useRef(0);
@@ -900,8 +1014,8 @@ const KashmiriChalets: React.FC = () => {
   useFrame((state, delta) => {
     if (!groupRef.current) return;
     const safeDelta = Math.min(delta, 0.05);
-    const speed = useStore.getState().speed;
-    scrollOffset.current += (speed > 0 ? speed : 0) * safeDelta;
+    const speed = getEffectiveSpeed(useStore.getState());
+    scrollOffset.current += speed * safeDelta;
     const halfRoad = (laneCount * LANE_WIDTH) / 2 + 2.5;
     const span = 210;
     const t = state.clock.elapsedTime;
@@ -978,7 +1092,7 @@ const KashmiriChalets: React.FC = () => {
           <group position={[0, 1.82, 2.63]}>
             <mesh>
               <boxGeometry args={[1.48, 1.0, 0.08]} />
-              <meshStandardMaterial color="#ffe9b3" emissive="#ffb040" emissiveIntensity={1.65} />
+              <meshStandardMaterial color="#ffe9b3" emissive="#ffb040" emissiveIntensity={isNight ? 3.2 : 1.65} />
             </mesh>
             <mesh position={[0, 0, 0.05]}>
               <boxGeometry args={[0.07, 1.05, 0.04]} />
@@ -991,7 +1105,7 @@ const KashmiriChalets: React.FC = () => {
           </group>
           <mesh position={[h.side === -1 ? 2.22 : -2.22, 1.82, 0]}>
             <boxGeometry args={[0.08, 0.96, 1.44]} />
-            <meshStandardMaterial color="#ffe9b3" emissive="#ffb040" emissiveIntensity={1.65} />
+            <meshStandardMaterial color="#ffe9b3" emissive="#ffb040" emissiveIntensity={isNight ? 3.2 : 1.65} />
           </mesh>
         </group>
       ))}
@@ -1060,8 +1174,8 @@ const NaturalValleyDetails: React.FC = () => {
 
   useFrame((_, delta) => {
     const safeDelta = Math.min(delta, 0.05);
-    const speed = useStore.getState().speed;
-    scrollOffset.current += (speed > 0 ? speed : 0) * safeDelta;
+    const speed = getEffectiveSpeed(useStore.getState());
+    scrollOffset.current += speed * safeDelta;
     const halfRoad = (laneCount * LANE_WIDTH) / 2 + 1.85;
     const span = 210;
 
@@ -1141,21 +1255,23 @@ const NaturalValleyDetails: React.FC = () => {
   );
 };
 
-// --- Dynamic Weather-Driven Lighting & Fog Controller ---
+// --- Dynamic Weather-Driven & Day/Night Lighting & Fog Controller ---
 const DynamicWeatherRig: React.FC = () => {
   const fogRef = useRef<THREE.Fog>(null);
   const bgRef = useRef<THREE.Color>(null);
   const hemiRef = useRef<THREE.HemisphereLight>(null);
   const sunRef = useRef<THREE.DirectionalLight>(null);
+  const rimRef = useRef<THREE.DirectionalLight>(null);
 
   useFrame((_, delta) => {
-    const { weather, collectedLetters } = useStore.getState();
-    const w = WEATHER_PRESETS[weather];
+    const { weather, collectedLetters, timeOfDay } = useStore.getState();
+    const isNight = timeOfDay === 'night';
+    const w = getPreset(weather, isNight);
     const gemRatio = Math.min(1, collectedLetters.length / 7);
     const safeDelta = Math.min(delta, 0.05);
 
-    const dynamicFogNear = Math.max(16, w.fogNear - gemRatio * 14);
-    const dynamicFogFar = Math.max(88, w.fogFar - gemRatio * 38);
+    const dynamicFogNear = Math.max(14, w.fogNear - gemRatio * 14);
+    const dynamicFogFar = Math.max(76, w.fogFar - gemRatio * 34);
 
     if (fogRef.current) {
       fogRef.current.color.lerp(_color.set(w.fogColor), safeDelta * 2.5);
@@ -1172,7 +1288,15 @@ const DynamicWeatherRig: React.FC = () => {
     }
     if (sunRef.current) {
       sunRef.current.color.lerp(_color.set(w.sunColor), safeDelta * 2.5);
-      sunRef.current.intensity = THREE.MathUtils.lerp(sunRef.current.intensity, w.sunIntensity * (1 - gemRatio * 0.25), safeDelta * 2.5);
+      sunRef.current.intensity = THREE.MathUtils.lerp(
+        sunRef.current.intensity,
+        w.sunIntensity * (1 - gemRatio * 0.22),
+        safeDelta * 2.5
+      );
+    }
+    if (rimRef.current) {
+      rimRef.current.color.lerp(_color.set(isNight ? '#7cb4ff' : '#b4d6ff'), safeDelta * 2.5);
+      rimRef.current.intensity = THREE.MathUtils.lerp(rimRef.current.intensity, isNight ? 0.78 : 0.68, safeDelta * 2.5);
     }
   });
 
@@ -1202,7 +1326,7 @@ const DynamicWeatherRig: React.FC = () => {
         shadow-bias={-0.0005}
         shadow-normalBias={0.025}
       />
-      <directionalLight position={[-14, 16, -24]} intensity={0.68} color="#b4d6ff" />
+      <directionalLight ref={rimRef} position={[-14, 16, -24]} intensity={0.68} color="#b4d6ff" />
     </>
   );
 };

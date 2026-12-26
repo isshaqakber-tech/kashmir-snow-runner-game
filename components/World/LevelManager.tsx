@@ -8,7 +8,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { Text3D, Center } from '@react-three/drei';
 import { v4 as uuidv4 } from 'uuid';
-import { useStore } from '../../store';
+import { useStore, getEffectiveSpeed } from '../../store';
 import {
   GameObject,
   ObjectType,
@@ -19,6 +19,8 @@ import {
   KASHMIR_TARGET,
   KASHMIR_COLORS,
   CarVariant,
+  PowerUpType,
+  POWERUP_COLORS,
 } from '../../types';
 import { audio } from '../System/Audio';
 import { Car } from './Car';
@@ -27,6 +29,11 @@ const CAR_HEIGHT = 1.55;
 const BOULDER_HEIGHT = 1.25;
 
 const GEM_GEOMETRY = new THREE.OctahedronGeometry(0.32, 0);
+const POWERUP_RING_GEO = new THREE.TorusGeometry(0.62, 0.055, 10, 28);
+const POWERUP_INNER_RING_GEO = new THREE.TorusGeometry(0.46, 0.035, 8, 22);
+const POWERUP_SHIELD_CORE_GEO = new THREE.IcosahedronGeometry(0.36, 0);
+const POWERUP_BOLT_GEO = new THREE.ConeGeometry(0.24, 0.72, 4);
+const POWERUP_BEACON_GEO = new THREE.RingGeometry(0.42, 0.68, 24);
 const SNOWBALL_GEO = new THREE.IcosahedronGeometry(0.42, 1);
 const BOULDER_GEO = new THREE.DodecahedronGeometry(0.75, 0);
 const BOULDER_SNOW_GEO = new THREE.SphereGeometry(0.62, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55);
@@ -40,6 +47,7 @@ const SHADOW_DEFAULT_GEO = new THREE.CircleGeometry(0.8, 12);
 
 const PARTICLE_COUNT = 500;
 const BASE_LETTER_INTERVAL = 125;
+const POWERUP_TYPES: PowerUpType[] = ['SPEED', 'SHIELD', 'DOUBLE_GEMS'];
 
 const CAR_COLORS = ['#c81e3a', '#f2f4f7', '#eab308', '#1d4ed8', '#15803d', '#64748b'];
 const CAR_VARIANTS: CarVariant[] = ['suv', 'sedan', 'hatchback'];
@@ -175,8 +183,18 @@ const getRandomLane = (laneCount: number) => {
 };
 
 export const LevelManager: React.FC = () => {
-  const { status, speed, collectGem, collectLetter, collectedLetters, laneCount, setDistance, openShop, level } =
-    useStore();
+  const {
+    status,
+    collectGem,
+    collectLetter,
+    collectPowerUp,
+    syncPowerUpExpiry,
+    collectedLetters,
+    laneCount,
+    setDistance,
+    openShop,
+    level,
+  } = useStore();
 
   const objectsRef = useRef<GameObject[]>([]);
   const [, setRenderTrigger] = useState(0);
@@ -186,6 +204,9 @@ export const LevelManager: React.FC = () => {
   const playerObjRef = useRef<THREE.Object3D | null>(null);
   const distanceTraveled = useRef(0);
   const nextLetterDistance = useRef(BASE_LETTER_INTERVAL);
+  const nextPowerUpDistance = useRef(85);
+  const gemStreakRef = useRef({ count: 0, lastMs: 0 });
+  const nearMissRef = useRef<Set<string>>(new Set());
 
   // Handle resets and level-ups
   useEffect(() => {
@@ -225,13 +246,25 @@ export const LevelManager: React.FC = () => {
             carVariant: 'sedan',
             carColor: '#eab308',
             speedOffset: 0,
+          },
+          {
+            id: uuidv4(),
+            type: ObjectType.POWERUP,
+            position: [0, 1.25, -56],
+            active: true,
+            powerUpType: 'SPEED',
+            color: POWERUP_COLORS.SPEED,
           }
         );
       }
       setRenderTrigger((t) => t + 1);
       distanceTraveled.current = 0;
       nextLetterDistance.current = 60;
+      nextPowerUpDistance.current = 115;
+      gemStreakRef.current = { count: 0, lastMs: 0 };
+      nearMissRef.current.clear();
     } else if (isLevelUp && level > 1) {
+      audio.playLevelUp();
       objectsRef.current = objectsRef.current.filter((obj) => obj.position[2] > -75);
 
       objectsRef.current.push({
@@ -262,6 +295,10 @@ export const LevelManager: React.FC = () => {
 
   useFrame((_, delta) => {
     if (status !== GameStatus.PLAYING) return;
+
+    syncPowerUpExpiry();
+    const state = useStore.getState();
+    const speed = getEffectiveSpeed(state);
 
     const safeDelta = Math.min(delta, 0.05);
     const dist = speed * safeDelta;
@@ -343,30 +380,65 @@ export const LevelManager: React.FC = () => {
 
               const isHit = playerBottom < objTop && playerTop > objBottom;
               if (isHit) {
-                window.dispatchEvent(new Event('player-hit'));
-                obj.active = false;
-                hasChanges = true;
-                window.dispatchEvent(
-                  new CustomEvent('particle-burst', {
-                    detail: { position: [obj.position[0], 1.0, obj.position[2]], color: '#e2effc' },
-                  })
-                );
+                const isShielded = Date.now() < useStore.getState().shieldUntil;
+                if (isShielded) {
+                  audio.playShieldBlock();
+                  obj.active = false;
+                  hasChanges = true;
+                  window.dispatchEvent(
+                    new CustomEvent('particle-burst', {
+                      detail: { position: [obj.position[0], 1.15, obj.position[2]], color: '#38bdf8' },
+                    })
+                  );
+                } else {
+                  if (obj.type === ObjectType.MISSILE) {
+                    audio.playSnowballHit();
+                  } else if (obj.type === ObjectType.OBSTACLE && obj.isSnowBoulder) {
+                    audio.playBoulderHit();
+                  } else {
+                    audio.playCarHit();
+                  }
+                  window.dispatchEvent(new CustomEvent('player-hit', { detail: { silentAudio: true } }));
+                  obj.active = false;
+                  hasChanges = true;
+                  window.dispatchEvent(
+                    new CustomEvent('particle-burst', {
+                      detail: { position: [obj.position[0], 1.0, obj.position[2]], color: '#e2effc' },
+                    })
+                  );
+                }
               }
             } else {
               const dy = Math.abs(obj.position[1] - _playerPos.y);
               if (dy < 2.5) {
                 if (obj.type === ObjectType.GEM) {
+                  const now = Date.now();
+                  const isDouble = now < useStore.getState().doubleGemsUntil;
+                  if (now - gemStreakRef.current.lastMs < 2400) {
+                    gemStreakRef.current.count = Math.min(gemStreakRef.current.count + 1, 8);
+                  } else {
+                    gemStreakRef.current.count = 0;
+                  }
+                  gemStreakRef.current.lastMs = now;
                   collectGem(obj.points || 50);
-                  audio.playGemCollect();
-                }
-                if (obj.type === ObjectType.LETTER && obj.targetIndex !== undefined) {
+                  audio.playGemCollect(gemStreakRef.current.count, isDouble);
+                } else if (obj.type === ObjectType.LETTER && obj.targetIndex !== undefined) {
                   collectLetter(obj.targetIndex);
                   audio.playLetterCollect();
+                } else if (obj.type === ObjectType.POWERUP && obj.powerUpType) {
+                  collectPowerUp(obj.powerUpType);
+                  audio.playPowerUp(obj.powerUpType);
                 }
 
                 window.dispatchEvent(
                   new CustomEvent('particle-burst', {
-                    detail: { position: obj.position, color: obj.color || '#ffffff' },
+                    detail: {
+                      position: obj.position,
+                      color:
+                        obj.type === ObjectType.POWERUP && obj.powerUpType
+                          ? POWERUP_COLORS[obj.powerUpType]
+                          : obj.color || '#ffffff',
+                    },
                   })
                 );
 
@@ -374,6 +446,14 @@ export const LevelManager: React.FC = () => {
                 hasChanges = true;
               }
             }
+          } else if (
+            dx >= 0.92 &&
+            dx < LANE_WIDTH + 0.65 &&
+            (obj.type === ObjectType.OBSTACLE || obj.type === ObjectType.ALIEN || obj.type === ObjectType.MISSILE) &&
+            !nearMissRef.current.has(obj.id)
+          ) {
+            nearMissRef.current.add(obj.id);
+            audio.playNearMiss();
           }
         }
       }
@@ -397,6 +477,7 @@ export const LevelManager: React.FC = () => {
       const spawnZ = Math.min(furthestZ - minGap, -SPAWN_DISTANCE);
 
       const isLetterDue = distanceTraveled.current >= nextLetterDistance.current;
+      const isPowerUpDue = distanceTraveled.current >= nextPowerUpDistance.current;
 
       if (isLetterDue) {
         const lane = getRandomLane(laneCount);
@@ -426,6 +507,19 @@ export const LevelManager: React.FC = () => {
           });
           hasChanges = true;
         }
+      } else if (isPowerUpDue) {
+        const lane = getRandomLane(laneCount);
+        const pType = POWERUP_TYPES[Math.floor(Math.random() * POWERUP_TYPES.length)];
+        keptObjects.push({
+          id: uuidv4(),
+          type: ObjectType.POWERUP,
+          position: [lane * LANE_WIDTH, 1.28, spawnZ],
+          active: true,
+          powerUpType: pType,
+          color: POWERUP_COLORS[pType],
+        });
+        nextPowerUpDistance.current = distanceTraveled.current + 92 + Math.random() * 52;
+        hasChanges = true;
       } else if (Math.random() > 0.08) {
         const isObstacle = Math.random() > 0.22;
 
@@ -553,6 +647,13 @@ const GameEntity: React.FC<{ data: GameObject }> = React.memo(({ data }) => {
         if (shadowRef.current) {
           shadowRef.current.scale.setScalar(1 - bobOffset * 0.8);
         }
+      } else if (data.type === ObjectType.POWERUP) {
+        visualRef.current.rotation.y += delta * 2.4;
+        const bobOffset = Math.sin(state.clock.elapsedTime * 4.2 + data.position[0]) * 0.14;
+        visualRef.current.position.y = baseHeight + bobOffset;
+        if (shadowRef.current) {
+          shadowRef.current.scale.setScalar(1 + Math.sin(state.clock.elapsedTime * 6.0) * 0.12);
+        }
       } else {
         visualRef.current.position.y = baseHeight;
       }
@@ -562,6 +663,7 @@ const GameEntity: React.FC<{ data: GameObject }> = React.memo(({ data }) => {
   const shadowGeo = useMemo(() => {
     if (data.type === ObjectType.LETTER) return SHADOW_LETTER_GEO;
     if (data.type === ObjectType.GEM) return SHADOW_GEM_GEO;
+    if (data.type === ObjectType.POWERUP) return POWERUP_BEACON_GEO;
     if (data.type === ObjectType.SHOP_PORTAL) return null;
     if (data.type === ObjectType.MISSILE) return SHADOW_BALL_GEO;
     if (data.type === ObjectType.OBSTACLE && !data.isSnowBoulder) return SHADOW_CAR_GEO;
@@ -570,12 +672,18 @@ const GameEntity: React.FC<{ data: GameObject }> = React.memo(({ data }) => {
   }, [data.type, data.isSnowBoulder]);
 
   const isCar = (data.type === ObjectType.OBSTACLE && !data.isSnowBoulder) || data.type === ObjectType.ALIEN;
+  const powerColor = data.powerUpType ? POWERUP_COLORS[data.powerUpType] : '#38bdf8';
 
   return (
     <group ref={groupRef} position={[data.position[0], 0, data.position[2]]}>
       {data.type !== ObjectType.SHOP_PORTAL && shadowGeo && (
-        <mesh ref={shadowRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.025, 0]} geometry={shadowGeo}>
-          <meshBasicMaterial color="#1a2c44" opacity={isCar ? 0.34 : 0.25} transparent />
+        <mesh ref={shadowRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 0]} geometry={shadowGeo}>
+          <meshBasicMaterial
+            color={data.type === ObjectType.POWERUP ? powerColor : '#1a2c44'}
+            opacity={data.type === ObjectType.POWERUP ? 0.72 : isCar ? 0.34 : 0.25}
+            transparent
+            side={THREE.DoubleSide}
+          />
         </mesh>
       )}
 
@@ -662,6 +770,62 @@ const GameEntity: React.FC<{ data: GameObject }> = React.memo(({ data }) => {
               emissiveIntensity={0.9}
             />
           </mesh>
+        )}
+
+        {/* --- COLLECTIBLE SNOW TRACK POWER-UPS --- */}
+        {data.type === ObjectType.POWERUP && (
+          <group>
+            {/* Outer glowing halo ring */}
+            <mesh geometry={POWERUP_RING_GEO}>
+              <meshStandardMaterial
+                color={powerColor}
+                emissive={powerColor}
+                emissiveIntensity={1.6}
+                roughness={0.18}
+                metalness={0.5}
+              />
+            </mesh>
+            {/* Tilted inner orbital ring */}
+            <mesh rotation={[Math.PI / 3, Math.PI / 4, 0]} geometry={POWERUP_INNER_RING_GEO}>
+              <meshBasicMaterial color="#ffffff" transparent opacity={0.8} />
+            </mesh>
+
+            {data.powerUpType === 'SPEED' && (
+              <group rotation={[0.25, 0, -0.35]}>
+                <mesh position={[0, 0.14, 0]} geometry={POWERUP_BOLT_GEO}>
+                  <meshStandardMaterial color="#22d3ee" emissive="#06b6d4" emissiveIntensity={1.9} metalness={0.6} roughness={0.15} />
+                </mesh>
+                <mesh position={[0, -0.14, 0]} rotation={[Math.PI, 0, 0]} geometry={POWERUP_BOLT_GEO}>
+                  <meshStandardMaterial color="#cffafe" emissive="#06b6d4" emissiveIntensity={1.4} metalness={0.4} roughness={0.2} />
+                </mesh>
+              </group>
+            )}
+
+            {data.powerUpType === 'SHIELD' && (
+              <mesh geometry={POWERUP_SHIELD_CORE_GEO}>
+                <meshStandardMaterial
+                  color="#bae6fd"
+                  emissive="#38bdf8"
+                  emissiveIntensity={1.6}
+                  roughness={0.12}
+                  metalness={0.35}
+                  transparent
+                  opacity={0.9}
+                />
+              </mesh>
+            )}
+
+            {data.powerUpType === 'DOUBLE_GEMS' && (
+              <group>
+                <mesh position={[-0.22, 0.06, 0]} scale={0.78} geometry={GEM_GEOMETRY}>
+                  <meshStandardMaterial color="#fde047" emissive="#f59e0b" emissiveIntensity={1.8} metalness={0.8} roughness={0.1} />
+                </mesh>
+                <mesh position={[0.22, -0.06, 0]} scale={0.78} geometry={GEM_GEOMETRY}>
+                  <meshStandardMaterial color="#fbbf24" emissive="#ea580c" emissiveIntensity={1.8} metalness={0.8} roughness={0.1} />
+                </mesh>
+              </group>
+            )}
+          </group>
         )}
 
         {/* --- KASHMIR 3D COLLECTIBLE LETTER --- */}
