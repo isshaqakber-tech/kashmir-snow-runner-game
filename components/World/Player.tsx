@@ -220,6 +220,7 @@ export const Player: React.FC = () => {
   const isFemale = gender === 'female';
 
   const [lane, setLane] = React.useState(0);
+  const laneRef = useRef(0);
   const targetX = useRef(0);
 
   const isJumping = useRef(false);
@@ -227,8 +228,14 @@ export const Player: React.FC = () => {
   const jumpsPerformed = useRef(0);
   const spinRotation = useRef(0);
 
+  const touchActive = useRef(false);
   const touchStartX = useRef(0);
   const touchStartY = useRef(0);
+  const lastTouchX = useRef(0);
+  const lastTouchY = useRef(0);
+  const touchStartTime = useRef(0);
+  const touchMovedAction = useRef(false);
+  const touchJumped = useRef(false);
 
   const isInvincible = useRef(false);
   const lastDamageTime = useRef(0);
@@ -305,12 +312,22 @@ export const Player: React.FC = () => {
 
   const { mats } = resources;
 
+  const stepLane = React.useCallback((deltaLane: number) => {
+    const maxLane = Math.floor(laneCount / 2);
+    const next = Math.max(Math.min(laneRef.current + deltaLane, maxLane), -maxLane);
+    if (next !== laneRef.current) {
+      laneRef.current = next;
+      setLane(next);
+    }
+  }, [laneCount]);
+
   useEffect(() => {
     if (status === GameStatus.PLAYING) {
       isJumping.current = false;
       jumpsPerformed.current = 0;
       velocityY.current = 0;
       spinRotation.current = 0;
+      laneRef.current = 0;
       setLane(0);
       if (groupRef.current) {
         groupRef.current.position.set(0, 0, 0);
@@ -322,8 +339,10 @@ export const Player: React.FC = () => {
 
   useEffect(() => {
     const maxLane = Math.floor(laneCount / 2);
-    if (Math.abs(lane) > maxLane) {
-      setLane((l) => Math.max(Math.min(l, maxLane), -maxLane));
+    if (Math.abs(laneRef.current) > maxLane) {
+      const clamped = Math.max(Math.min(laneRef.current, maxLane), -maxLane);
+      laneRef.current = clamped;
+      setLane(clamped);
     }
   }, [laneCount, lane]);
 
@@ -345,11 +364,10 @@ export const Player: React.FC = () => {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (status !== GameStatus.PLAYING) return;
-      const maxLane = Math.floor(laneCount / 2);
       if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
-        setLane((l) => Math.max(l - 1, -maxLane));
+        stepLane(-1);
       } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
-        setLane((l) => Math.min(l + 1, maxLane));
+        stepLane(1);
       } else if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
         triggerJump();
       } else if (e.key === ' ' || e.key === 'Enter') {
@@ -358,34 +376,85 @@ export const Player: React.FC = () => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [status, laneCount, hasDoubleJump, activateImmortality]);
+  }, [status, stepLane, hasDoubleJump, activateImmortality]);
 
   useEffect(() => {
-    const handleTouchStart = (e: TouchEvent) => {
-      touchStartX.current = e.touches[0].clientX;
-      touchStartY.current = e.touches[0].clientY;
+    const SWIPE_X_THRESHOLD = 26;
+    const SWIPE_Y_THRESHOLD = 28;
+
+    const isHudTarget = (target: EventTarget | null) => {
+      return target instanceof HTMLElement && Boolean(target.closest('button, a, input, [data-hud-control]'));
     };
-    const handleTouchEnd = (e: TouchEvent) => {
-      if (status !== GameStatus.PLAYING) return;
-      const deltaX = e.changedTouches[0].clientX - touchStartX.current;
-      const deltaY = e.changedTouches[0].clientY - touchStartY.current;
-      const maxLane = Math.floor(laneCount / 2);
-      if (Math.abs(deltaX) > Math.abs(deltaY) && Math.abs(deltaX) > 30) {
-        if (deltaX > 0) setLane((l) => Math.min(l + 1, maxLane));
-        else setLane((l) => Math.max(l - 1, -maxLane));
-      } else if (Math.abs(deltaY) > Math.abs(deltaX) && deltaY < -30) {
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (status !== GameStatus.PLAYING || e.touches.length === 0) return;
+      if (isHudTarget(e.target)) {
+        touchActive.current = false;
+        return;
+      }
+      const touch = e.touches[0];
+      touchActive.current = true;
+      touchStartX.current = touch.clientX;
+      touchStartY.current = touch.clientY;
+      lastTouchX.current = touch.clientX;
+      lastTouchY.current = touch.clientY;
+      touchStartTime.current = performance.now();
+      touchMovedAction.current = false;
+      touchJumped.current = false;
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (status !== GameStatus.PLAYING || !touchActive.current || e.touches.length === 0) return;
+      e.preventDefault(); // Stops mobile scroll/rubber-band from hijacking swipes
+      const touch = e.touches[0];
+      const dx = touch.clientX - lastTouchX.current;
+      const dy = touch.clientY - lastTouchY.current;
+
+      // Instant horizontal lane switch with continuous chaining across lanes
+      if (Math.abs(dx) >= SWIPE_X_THRESHOLD && Math.abs(dx) >= Math.abs(dy) * 0.75) {
+        stepLane(dx > 0 ? 1 : -1);
+        lastTouchX.current = touch.clientX;
+        lastTouchY.current = touch.clientY;
+        touchMovedAction.current = true;
+      } else if (!touchJumped.current && dy <= -SWIPE_Y_THRESHOLD && Math.abs(dy) > Math.abs(dx)) {
         triggerJump();
-      } else if (Math.abs(deltaX) < 10 && Math.abs(deltaY) < 10) {
+        lastTouchY.current = touch.clientY;
+        touchJumped.current = true;
+        touchMovedAction.current = true;
+      }
+    };
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (status !== GameStatus.PLAYING || !touchActive.current) return;
+      touchActive.current = false;
+      if (e.changedTouches.length === 0) return;
+
+      const touch = e.changedTouches[0];
+      const totalDx = touch.clientX - touchStartX.current;
+      const totalDy = touch.clientY - touchStartY.current;
+      const duration = performance.now() - touchStartTime.current;
+
+      // Quick tap on canvas triggers Winter Shield when unlocked
+      if (!touchMovedAction.current && Math.abs(totalDx) < 12 && Math.abs(totalDy) < 12 && duration < 280) {
         activateImmortality();
       }
     };
-    window.addEventListener('touchstart', handleTouchStart);
-    window.addEventListener('touchend', handleTouchEnd);
+
+    const handleTouchCancel = () => {
+      touchActive.current = false;
+    };
+
+    window.addEventListener('touchstart', handleTouchStart, { passive: true });
+    window.addEventListener('touchmove', handleTouchMove, { passive: false });
+    window.addEventListener('touchend', handleTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', handleTouchCancel, { passive: true });
     return () => {
       window.removeEventListener('touchstart', handleTouchStart);
+      window.removeEventListener('touchmove', handleTouchMove);
       window.removeEventListener('touchend', handleTouchEnd);
+      window.removeEventListener('touchcancel', handleTouchCancel);
     };
-  }, [status, laneCount, hasDoubleJump, activateImmortality]);
+  }, [status, stepLane, hasDoubleJump, activateImmortality]);
 
   useEffect(() => {
     const checkHit = () => {
@@ -467,8 +536,9 @@ export const Player: React.FC = () => {
       modelPivotRef.current.rotation.y = THREE.MathUtils.lerp(modelPivotRef.current.rotation.y, 0, safeDelta * 10);
     }
 
-    targetX.current = lane * LANE_WIDTH;
-    groupRef.current.position.x = THREE.MathUtils.lerp(groupRef.current.position.x, targetX.current, safeDelta * 15);
+    targetX.current = laneRef.current * LANE_WIDTH;
+    const lateralDamp = 1 - Math.exp(-18 * safeDelta);
+    groupRef.current.position.x = THREE.MathUtils.lerp(groupRef.current.position.x, targetX.current, lateralDamp);
 
     if (isJumping.current) {
       groupRef.current.position.y += velocityY.current * safeDelta;
@@ -488,7 +558,8 @@ export const Player: React.FC = () => {
     }
 
     const xDiff = targetX.current - groupRef.current.position.x;
-    groupRef.current.rotation.z = -xDiff * 0.14;
+    const targetTilt = THREE.MathUtils.clamp(-xDiff * 0.14, -0.32, 0.32);
+    groupRef.current.rotation.z = THREE.MathUtils.lerp(groupRef.current.rotation.z, targetTilt, 1 - Math.exp(-14 * safeDelta));
     groupRef.current.rotation.x = isJumping.current ? 0.14 : 0.16;
 
     const strideFreq = 16.5;

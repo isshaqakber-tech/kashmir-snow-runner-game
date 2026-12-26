@@ -192,7 +192,8 @@ export const HUD: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKey);
   }, [status, cycleRoadStyle, toggleMusic]);
 
-  const containerClass = 'absolute inset-0 pointer-events-none flex flex-col justify-between p-4 md:p-6 z-50';
+  const containerClass =
+    'absolute inset-0 pointer-events-none flex flex-col justify-between px-3 sm:px-4 md:px-6 pt-[max(0.6rem,env(safe-area-inset-top))] pb-[max(0.45rem,env(safe-area-inset-bottom))] z-50';
 
   if (status === GameStatus.SHOP) {
     return <ShopScreen />;
@@ -206,23 +207,23 @@ export const HUD: React.FC = () => {
     ];
 
     return (
-      <div className="absolute inset-0 pointer-events-none flex flex-col justify-between items-center p-5 md:p-8 z-[100]">
+      <div className="absolute inset-0 pointer-events-none flex flex-col justify-between items-center px-3.5 sm:px-5 md:px-8 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] z-[100]">
         {/* Crisp Floating Top Title over Live Snowy Himalayan Sky */}
-        <div className="flex flex-col items-center text-center mt-1 md:mt-3">
-          <div className="text-[11px] md:text-xs font-mono tracking-[0.35em] text-[#17365d] font-bold uppercase mb-1 drop-shadow-[0_1px_2px_rgba(255,255,255,0.9)]">
+        <div className="flex flex-col items-center text-center mt-0.5 md:mt-3">
+          <div className="text-[10px] md:text-xs font-mono tracking-[0.3em] md:tracking-[0.35em] text-[#17365d] font-bold uppercase mb-0.5 md:mb-1 drop-shadow-[0_1px_2px_rgba(255,255,255,0.9)]">
             GULMARG &bull; SONMARG &bull; PAHALGAM
           </div>
-          <h1 className="text-4xl sm:text-5xl md:text-6xl font-black font-cyber tracking-widest text-[#0f2544] drop-shadow-[0_2px_10px_rgba(255,255,255,0.85)]">
+          <h1 className="text-3xl sm:text-5xl md:text-6xl font-black font-cyber tracking-widest text-[#0f2544] drop-shadow-[0_2px_10px_rgba(255,255,255,0.85)]">
             KASHMIR
           </h1>
-          <div className="text-xs md:text-sm font-bold tracking-[0.28em] text-[#be123c] drop-shadow-[0_1px_2px_rgba(255,255,255,0.9)] mt-0.5">
+          <div className="text-[11px] md:text-sm font-bold tracking-[0.26em] text-[#be123c] drop-shadow-[0_1px_2px_rgba(255,255,255,0.9)] mt-0.5">
             SNOW RUNNER
           </div>
         </div>
 
         {/* Sleek Bottom Dock — keeps the 3D Human Runner & Snowy Road 100% visible */}
-        <div className="pointer-events-auto w-full max-w-2xl bg-[#0e223d]/88 border border-white/25 rounded-2xl p-4 md:p-5 text-white shadow-[0_16px_40px_rgba(9,25,48,0.45)]">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3.5">
+        <div className="pointer-events-auto w-full max-w-2xl bg-[#0e223d]/90 border border-white/25 rounded-2xl p-3 sm:p-4 md:p-5 text-white shadow-[0_16px_40px_rgba(9,25,48,0.45)]">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3 mb-2.5 sm:mb-3.5">
             {/* Gender Selection */}
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center text-[10px] font-mono tracking-widest text-sky-200/80 uppercase">
@@ -325,7 +326,7 @@ export const HUD: React.FC = () => {
 
   if (status === GameStatus.GAME_OVER) {
     return (
-      <div className="absolute inset-0 bg-[#0c1e35]/88 z-[100] text-white pointer-events-auto overflow-y-auto">
+      <div className="absolute inset-0 bg-[#0c1e35]/90 z-[100] text-white pointer-events-auto overflow-y-auto">
         <div className="flex flex-col items-center justify-center min-h-full py-8 px-4">
           <h1 className="text-4xl md:text-6xl font-black text-white mb-6 drop-shadow-[0_0_12px_rgba(225,29,72,0.75)] font-cyber text-center">
             RUN ENDED
@@ -375,7 +376,7 @@ export const HUD: React.FC = () => {
 
   if (status === GameStatus.VICTORY) {
     return (
-      <div className="absolute inset-0 bg-gradient-to-b from-[#17365d]/92 to-[#0b192c]/95 z-[100] text-white pointer-events-auto overflow-y-auto">
+      <div className="absolute inset-0 bg-gradient-to-b from-[#17365d]/90 to-[#0b192c]/95 z-[100] text-white pointer-events-auto overflow-y-auto">
         <div className="flex flex-col items-center justify-center min-h-full py-8 px-4">
           <Mountain className="w-16 h-16 md:w-24 md:h-24 text-amber-300 mb-4" />
           <h1 className="text-3xl md:text-6xl font-black text-amber-300 mb-2 font-cyber text-center leading-tight">
@@ -422,88 +423,100 @@ export const HUD: React.FC = () => {
   // --- ACTIVE GAMEPLAY HUD ---
   return (
     <div className={containerClass}>
-      {/* Top Bar */}
-      <div className="flex justify-between items-start w-full">
-        <div className="flex flex-col bg-[#0e223d]/82 px-3.5 py-1.5 rounded-xl border border-white/20">
-          <div className="text-2xl md:text-4xl font-bold text-amber-300 font-cyber leading-none">
-            {score.toLocaleString()}
-          </div>
-        </div>
-
-        <div className="flex items-center space-x-2">
-          <button
-            type="button"
-            onClick={() => {
-              audio.init();
-              toggleMusic();
-            }}
-            title={isMusicMuted ? 'Unmute Kashmiri Music (M)' : 'Mute Kashmiri Music (M)'}
-            className="pointer-events-auto bg-[#0e223d]/85 p-2 rounded-xl border border-white/20 text-sky-200 hover:text-amber-300 transition-colors cursor-pointer"
-          >
-            {isMusicMuted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5 text-amber-300" />}
-          </button>
-
-          <div className="flex space-x-1 md:space-x-2 bg-[#0e223d]/82 px-3 py-2 rounded-xl border border-white/20">
-            {[...Array(maxLives)].map((_, i) => (
-              <Heart
-                key={i}
-                className={`w-5 h-5 md:w-7 md:h-7 ${
-                  i < lives ? 'text-rose-500 fill-rose-500' : 'text-slate-600 fill-slate-700'
-                }`}
-              />
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Level Badge & Active Weather Progress */}
-      <div className="absolute top-4 left-1/2 transform -translate-x-1/2 text-[11px] md:text-xs text-white font-bold tracking-wider font-mono bg-[#0e223d]/85 px-3 py-1 rounded-full border border-white/20 z-50 whitespace-nowrap">
-        LVL {level}/3 &bull; {weather.toUpperCase()} &bull; {collectedLetters.length}/7 GEMS
-      </div>
-
-      {/* Weather Level Transition Banner */}
-      {levelAnnouncement && (
-        <div className="absolute top-32 left-1/2 transform -translate-x-1/2 bg-[#0e223d]/92 border border-amber-300/60 text-amber-200 px-5 py-2 rounded-xl font-cyber font-bold text-xs md:text-sm tracking-widest shadow-lg z-50 whitespace-nowrap">
-          {levelAnnouncement}
-        </div>
-      )}
-
-      {/* Active Shield Indicator */}
-      {isImmortalityActive && (
-        <div className="absolute top-44 left-1/2 transform -translate-x-1/2 bg-amber-500 text-white px-4 py-1 rounded-full font-bold text-sm md:text-base flex items-center shadow-lg">
-          <Shield className="mr-1.5 w-4 h-4 fill-white" /> WINTER SHIELD
-        </div>
-      )}
-
-      {/* KASHMIR Collection Letters (Top Center) */}
-      <div className="absolute top-14 md:top-16 left-1/2 transform -translate-x-1/2 flex space-x-1.5 md:space-x-2">
-        {KASHMIR_TARGET.map((char, idx) => {
-          const isCollected = collectedLetters.includes(idx);
-          const color = KASHMIR_COLORS[idx];
-
-          return (
-            <div
-              key={idx}
-              style={{
-                borderColor: isCollected ? '#ffffff' : 'rgba(255, 255, 255, 0.35)',
-                color: isCollected ? '#ffffff' : 'rgba(226, 238, 252, 0.65)',
-                backgroundColor: isCollected ? color : 'rgba(14, 34, 61, 0.82)',
-                boxShadow: isCollected ? `0 2px 12px ${color}` : 'none',
-              }}
-              className="w-7 h-9 md:w-9 md:h-11 flex items-center justify-center border-2 font-black text-base md:text-lg font-cyber rounded-lg transition-colors duration-200"
-            >
-              {char}
+      {/* Top Stack: zero overlap on mobile & desktop, KASHMIR stays in its sweet spot */}
+      <div className="flex flex-col items-center w-full gap-1.5 sm:gap-2">
+        {/* Row 1: Score (+ mobile speed) | Level Pill (desktop only) | Mute + Hearts */}
+        <div className="flex justify-between items-center w-full gap-2">
+          <div className="flex items-center gap-1.5 bg-[#0e223d]/90 px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-xl border border-white/25 shadow-md">
+            <div className="text-xl sm:text-2xl md:text-4xl font-bold text-amber-300 font-cyber leading-none">
+              {score.toLocaleString()}
             </div>
-          );
-        })}
+            <div className="flex sm:hidden items-center gap-0.5 text-[10px] font-mono font-bold text-sky-100 border-l border-white/20 pl-1.5 ml-0.5">
+              <Zap className="w-3 h-3 text-amber-300" />
+              {Math.round((speed / RUN_SPEED_BASE) * 100)}%
+            </div>
+          </div>
+
+          <div className="hidden sm:flex items-center text-xs text-white font-bold tracking-wider font-mono bg-[#0e223d]/90 px-3.5 py-1.5 rounded-full border border-white/25 shadow-md whitespace-nowrap">
+            LVL {level}/3 &bull; {weather.toUpperCase()} &bull; {collectedLetters.length}/7 GEMS
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              data-hud-control="true"
+              onClick={() => {
+                audio.init();
+                toggleMusic();
+              }}
+              title={isMusicMuted ? 'Unmute Kashmiri Music (M)' : 'Mute Kashmiri Music (M)'}
+              className="pointer-events-auto bg-[#0e223d]/90 p-1.5 sm:p-2 rounded-xl border border-white/25 text-sky-200 hover:text-amber-300 transition-colors cursor-pointer shadow-md"
+            >
+              {isMusicMuted ? <VolumeX className="w-4 h-4 sm:w-5 sm:h-5" /> : <Volume2 className="w-4 h-4 sm:w-5 sm:h-5 text-amber-300" />}
+            </button>
+
+            <div className="flex items-center space-x-1 sm:space-x-1.5 md:space-x-2 bg-[#0e223d]/90 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-white/25 shadow-md">
+              {[...Array(maxLives)].map((_, i) => (
+                <Heart
+                  key={i}
+                  className={`w-4 h-4 sm:w-5 sm:h-5 md:w-7 md:h-7 ${
+                    i < lives ? 'text-rose-500 fill-rose-500' : 'text-slate-600 fill-slate-700'
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Row 2: KASHMIR Collection Letters */}
+        <div className="flex items-center justify-center space-x-1 sm:space-x-1.5 md:space-x-2">
+          {KASHMIR_TARGET.map((char, idx) => {
+            const isCollected = collectedLetters.includes(idx);
+            const color = KASHMIR_COLORS[idx];
+
+            return (
+              <div
+                key={idx}
+                style={{
+                  borderColor: isCollected ? '#ffffff' : 'rgba(255, 255, 255, 0.35)',
+                  color: isCollected ? '#ffffff' : 'rgba(226, 238, 252, 0.72)',
+                  backgroundColor: isCollected ? color : 'rgba(14, 34, 61, 0.88)',
+                  boxShadow: isCollected ? `0 2px 12px ${color}` : 'none',
+                }}
+                className="w-7 h-8 sm:w-8 sm:h-9 md:w-9 md:h-11 flex items-center justify-center border-2 font-black text-sm sm:text-base md:text-lg font-cyber rounded-lg transition-colors duration-200"
+              >
+                {char}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Row 3: Compact mobile Level/Weather/Gems status pill tucked cleanly under KASHMIR */}
+        <div className="flex sm:hidden items-center text-[10px] text-white font-bold tracking-wider font-mono bg-[#0e223d]/90 px-2.5 py-0.5 rounded-full border border-white/20 shadow-md whitespace-nowrap">
+          LVL {level}/3 &bull; {weather.toUpperCase()} &bull; {collectedLetters.length}/7 GEMS
+        </div>
+
+        {/* Weather Level Transition Banner */}
+        {levelAnnouncement && (
+          <div className="bg-[#0e223d]/95 border border-amber-300/60 text-amber-200 px-4 py-1.5 rounded-xl font-cyber font-bold text-[11px] sm:text-xs md:text-sm tracking-widest shadow-lg whitespace-nowrap">
+            {levelAnnouncement}
+          </div>
+        )}
+
+        {/* Active Shield Indicator */}
+        {isImmortalityActive && (
+          <div className="bg-amber-500 text-white px-3.5 py-1 rounded-full font-bold text-xs sm:text-sm md:text-base flex items-center shadow-lg">
+            <Shield className="mr-1.5 w-4 h-4 fill-white" /> WINTER SHIELD
+          </div>
+        )}
       </div>
 
-      {/* Bottom Overlay */}
-      <div className="w-full flex flex-col gap-1.5">
-        <div className="w-full flex flex-wrap justify-between items-end gap-2">
-          <div className="pointer-events-auto flex items-center gap-2 flex-wrap">
-            <div className="flex items-center bg-[#0e223d]/85 border border-white/20 rounded-lg p-1 gap-1">
-              <span className="hidden sm:flex items-center text-[10px] font-mono text-sky-200/80 px-1.5 tracking-wider">
+      {/* Bottom Overlay: slim single row on mobile so runner stays 100% uncovered */}
+      <div className="w-full flex flex-col gap-1">
+        <div className="w-full flex flex-nowrap sm:flex-wrap justify-center sm:justify-between items-center gap-1.5 sm:gap-2">
+          <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 flex-nowrap" data-hud-control="true">
+            <div className="flex items-center bg-[#0e223d]/90 border border-white/20 rounded-lg p-0.5 sm:p-1 gap-0.5 sm:gap-1 shadow-md">
+              <span className="hidden md:flex items-center text-[10px] font-mono text-sky-200/80 px-1.5 tracking-wider">
                 <Layers className="w-3.5 h-3.5 mr-1 text-amber-300" /> ROAD
               </span>
               {ROAD_STYLE_OPTIONS.map((opt) => {
@@ -512,12 +525,13 @@ export const HUD: React.FC = () => {
                   <button
                     key={opt.id}
                     type="button"
+                    data-hud-control="true"
                     onClick={() => setRoadStyle(opt.id)}
                     title={`Switch road to ${opt.label} (R)`}
-                    className={`px-2 py-1 text-[10px] md:text-xs font-mono font-bold rounded transition-colors cursor-pointer ${
+                    className={`px-1.5 sm:px-2 py-0.5 sm:py-1 text-[9px] sm:text-[10px] md:text-xs font-mono font-bold rounded transition-colors cursor-pointer whitespace-nowrap ${
                       active
                         ? 'bg-white/15 text-white border border-white/30'
-                        : 'text-sky-200/70 hover:text-white border border-transparent'
+                        : 'text-sky-200/75 hover:text-white border border-transparent'
                     }`}
                     style={active ? { color: opt.accent, borderColor: opt.accent } : undefined}
                   >
@@ -527,7 +541,7 @@ export const HUD: React.FC = () => {
               })}
             </div>
 
-            <div className="flex items-center bg-[#0e223d]/85 border border-white/20 rounded-lg p-1 gap-1">
+            <div className="flex items-center bg-[#0e223d]/90 border border-white/20 rounded-lg p-0.5 sm:p-1 gap-0.5 sm:gap-1 shadow-md">
               {WEATHER_OPTIONS.map((opt) => {
                 const active = weather === opt.id;
                 const WIcon = opt.icon;
@@ -535,12 +549,13 @@ export const HUD: React.FC = () => {
                   <button
                     key={opt.id}
                     type="button"
+                    data-hud-control="true"
                     onClick={() => setWeather(opt.id)}
                     title={`Switch weather to ${opt.label}`}
-                    className={`px-2 py-1 text-[10px] md:text-xs font-mono font-bold rounded flex items-center gap-1 transition-colors cursor-pointer ${
+                    className={`px-1.5 sm:px-2 py-0.5 sm:py-1 text-[9px] sm:text-[10px] md:text-xs font-mono font-bold rounded flex items-center gap-1 transition-colors cursor-pointer ${
                       active
                         ? 'bg-sky-500/30 text-white border border-sky-300/60'
-                        : 'text-sky-200/70 hover:text-white border border-transparent'
+                        : 'text-sky-200/75 hover:text-white border border-transparent'
                     }`}
                   >
                     <WIcon className="w-3 h-3" />
@@ -551,7 +566,7 @@ export const HUD: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center space-x-2 text-white bg-[#0e223d]/85 px-3 py-1.5 rounded-lg border border-white/20">
+          <div className="hidden sm:flex items-center space-x-2 text-white bg-[#0e223d]/90 px-3 py-1.5 rounded-lg border border-white/20 shadow-md">
             <Zap className="w-4 h-4 md:w-5 md:h-5 text-amber-300" />
             <span className="font-mono text-sm md:text-base font-bold">
               {Math.round((speed / RUN_SPEED_BASE) * 100)}%
@@ -559,7 +574,7 @@ export const HUD: React.FC = () => {
           </div>
         </div>
 
-        <div className="w-full text-center text-[10px] md:text-[11px] font-semibold tracking-wide text-[#0f2544] drop-shadow-[0_1px_2px_rgba(255,255,255,0.9)]">
+        <div className="w-full text-center text-[10px] md:text-[11px] font-semibold tracking-wide text-[#0f2544] drop-shadow-[0_1px_2px_rgba(255,255,255,0.95)] leading-tight">
           Game developed by &copy; Isshaq Akber Ganaie
         </div>
       </div>

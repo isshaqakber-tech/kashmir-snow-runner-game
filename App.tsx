@@ -27,18 +27,40 @@ const CameraController = () => {
   useFrame((_, delta) => {
     const safeDelta = Math.min(delta, 0.05);
     const aspect = size.width / size.height;
+    const isPortrait = aspect < 0.85;
     const isMobile = aspect < 1.2;
 
+    const targetFov = isPortrait ? 64 : isMobile ? 58 : 54;
+    if (camera instanceof THREE.PerspectiveCamera && Math.abs(camera.fov - targetFov) > 0.05) {
+      camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-6 * safeDelta));
+      camera.updateProjectionMatrix();
+    }
+
     if (status === GameStatus.MENU) {
-      // Showcase framing: shows real human runner clearly against snowy Gulmarg road, cars, pines & Himalayas
-      _targetPos.set(isMobile ? 0.45 : 0.75, isMobile ? 2.15 : 1.95, isMobile ? 5.6 : 4.5);
-      _targetLook.set(0, 0.85, -3.5);
+      // Showcase framing: keeps full human runner clearly visible above bottom dock on both mobile and desktop
+      if (isPortrait) {
+        _targetPos.set(0.3, 1.9, 6.4);
+        _targetLook.set(0, -0.45, -3.5);
+      } else if (isMobile) {
+        _targetPos.set(0.45, 2.0, 5.6);
+        _targetLook.set(0, 0.3, -3.5);
+      } else {
+        _targetPos.set(0.75, 1.95, 4.5);
+        _targetLook.set(0, 0.85, -3.5);
+      }
     } else {
-      const heightFactor = isMobile ? 1.8 : 0.45;
-      const distFactor = isMobile ? 4.2 : 1.0;
       const extraLanes = Math.max(0, laneCount - 3);
-      _targetPos.set(0, 5.2 + extraLanes * heightFactor, 8.2 + extraLanes * distFactor);
-      _targetLook.set(0, 0.4, -28);
+      if (isPortrait) {
+        // Portrait phones: pull camera back so full runner sits ~58-70% down and all 3 lanes fit horizontally
+        _targetPos.set(0, 5.4 + extraLanes * 1.4, 11.6 + extraLanes * 3.8);
+        _targetLook.set(0, -0.35, -18);
+      } else if (isMobile) {
+        _targetPos.set(0, 5.2 + extraLanes * 1.2, 9.8 + extraLanes * 2.8);
+        _targetLook.set(0, 0.0, -22);
+      } else {
+        _targetPos.set(0, 5.1 + extraLanes * 0.45, 8.6 + extraLanes * 1.0);
+        _targetLook.set(0, 0.25, -26);
+      }
     }
 
     if (!lookInitialized.current) {
@@ -46,8 +68,9 @@ const CameraController = () => {
       lookInitialized.current = true;
     }
 
-    camera.position.lerp(_targetPos, safeDelta * 3.2);
-    _currentLook.lerp(_targetLook, safeDelta * 4.0);
+    const damp = 1 - Math.exp(-4.5 * safeDelta);
+    camera.position.lerp(_targetPos, damp);
+    _currentLook.lerp(_targetLook, damp);
     camera.lookAt(_currentLook);
   });
 
@@ -71,7 +94,7 @@ function Scene() {
 
 function App() {
   return (
-    <div className="relative w-full h-screen bg-[#cfe4f7] overflow-hidden select-none">
+    <div className="fixed inset-0 w-full h-[100dvh] bg-[#cfe4f7] overflow-hidden select-none touch-none">
       <HUD />
       <Canvas
         shadows
